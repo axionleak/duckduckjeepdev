@@ -1,7 +1,7 @@
 // Duck Duck Jeep - Bottom Navigation
 
 import { motion } from 'framer-motion';
-import { Home, Car, Map, Users, Wallet } from 'lucide-react';
+import { Home, DollarSign, Users, Wallet, Gift } from 'lucide-react';
 
 interface NavItem {
   id: string;
@@ -11,9 +11,9 @@ interface NavItem {
 
 const navItems: NavItem[] = [
   { id: 'home', icon: <Home className="w-5 h-5" />, label: 'Home' },
-  { id: 'garage', icon: <Car className="w-5 h-5" />, label: 'Garage' },
-  { id: 'tracks', icon: <Map className="w-5 h-5" />, label: 'Tracks' },
+  { id: 'earn', icon: <DollarSign className="w-5 h-5" />, label: 'Earn' },
   { id: 'friends', icon: <Users className="w-5 h-5" />, label: 'Friends' },
+  { id: 'airdrop', icon: <Gift className="w-5 h-5" />, label: 'Airdrop' },
   { id: 'wallet', icon: <Wallet className="w-5 h-5" />, label: 'Wallet' },
 ];
 

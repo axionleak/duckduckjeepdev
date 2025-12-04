@@ -13,6 +13,8 @@ import { TracksScreen } from './components/TracksScreen';
 import { RewardsScreen } from './components/RewardsScreen';
 import { FriendsScreen } from './components/FriendsScreen';
 import { WalletScreen } from './components/WalletScreen';
+import { EarnScreen } from './components/EarnScreen';
+import { AirdropScreen } from './components/AirdropScreen';
 import { TelegramDuck } from './components/TelegramDuck';
 import './App.css';
 
@@ -80,11 +82,13 @@ function App() {
             className="flex-1 flex flex-col"
           >
             {activeTab === 'home' && <TapArea />}
+            {activeTab === 'earn' && <EarnScreen />}
             {activeTab === 'ducks' && <DuckScreen />}
             {activeTab === 'garage' && <GarageScreen />}
             {activeTab === 'tracks' && <TracksScreen />}
             {activeTab === 'rewards' && <RewardsScreen />}
             {activeTab === 'friends' && <FriendsScreen />}
+            {activeTab === 'airdrop' && <AirdropScreen />}
             {activeTab === 'wallet' && <WalletScreen />}
           </motion.main>
         </AnimatePresence>

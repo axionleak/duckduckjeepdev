@@ -1,0 +1,441 @@
+// Duck Duck Jeep - Tasks/Missions API Routes
+
+import { Router, Request, Response } from 'express';
+
+const router = Router();
+
+// Task types for monetization
+export interface Task {
+  id: string;
+  type: 'daily' | 'social' | 'partner' | 'achievement' | 'referral';
+  title: string;
+  description: string;
+  reward: number;
+  rewardType: 'coins' | 'energy' | 'quack' | 'boost';
+  icon: string;
+  action: string; // URL or action identifier
+  actionType: 'link' | 'telegram' | 'internal' | 'video';
+  requirements?: {
+    level?: number;
+    referrals?: number;
+    taps?: number;
+  };
+  expiresAt?: string;
+  isCompleted?: boolean;
+  progress?: number;
+  maxProgress?: number;
+}
+
+// Daily tasks - reset every 24 hours
+const dailyTasks: Task[] = [
+  {
+    id: 'daily_tap_1000',
+    type: 'daily',
+    title: 'Tap Master',
+    description: 'Tap 1,000 times today',
+    reward: 5000,
+    rewardType: 'coins',
+    icon: '👆',
+    action: 'tap',
+    actionType: 'internal',
+    maxProgress: 1000,
+  },
+  {
+    id: 'daily_tap_5000',
+    type: 'daily',
+    title: 'Tap Legend',
+    description: 'Tap 5,000 times today',
+    reward: 25000,
+    rewardType: 'coins',
+    icon: '🔥',
+    action: 'tap',
+    actionType: 'internal',
+    maxProgress: 5000,
+  },
+  {
+    id: 'daily_login',
+    type: 'daily',
+    title: 'Daily Check-in',
+    description: 'Open the app today',
+    reward: 1000,
+    rewardType: 'coins',
+    icon: '📅',
+    action: 'login',
+    actionType: 'internal',
+  },
+  {
+    id: 'daily_energy',
+    type: 'daily',
+    title: 'Energy Depleter',
+    description: 'Use all your energy 3 times',
+    reward: 10000,
+    rewardType: 'coins',
+    icon: '⚡',
+    action: 'energy',
+    actionType: 'internal',
+    maxProgress: 3,
+  },
+];
+
+// Social tasks - Telegram channel/community engagement
+const socialTasks: Task[] = [
+  {
+    id: 'join_channel',
+    type: 'social',
+    title: 'Join Our Channel',
+    description: 'Subscribe to Duck Duck Jeep official channel',
+    reward: 50000,
+    rewardType: 'coins',
+    icon: '📢',
+    action: 'https://t.me/DuckDuckJeepOfficial',
+    actionType: 'telegram',
+  },
+  {
+    id: 'join_chat',
+    type: 'social',
+    title: 'Join Community Chat',
+    description: 'Join our community discussion group',
+    reward: 25000,
+    rewardType: 'coins',
+    icon: '💬',
+    action: 'https://t.me/DuckDuckJeepChat',
+    actionType: 'telegram',
+  },
+  {
+    id: 'follow_twitter',
+    type: 'social',
+    title: 'Follow on X',
+    description: 'Follow @DuckDuckJeep on X (Twitter)',
+    reward: 25000,
+    rewardType: 'coins',
+    icon: '🐦',
+    action: 'https://x.com/DuckDuckJeep',
+    actionType: 'link',
+  },
+  {
+    id: 'subscribe_youtube',
+    type: 'social',
+    title: 'Subscribe on YouTube',
+    description: 'Subscribe to Duck Duck Jeep channel',
+    reward: 30000,
+    rewardType: 'coins',
+    icon: '📺',
+    action: 'https://youtube.com/@DuckDuckJeep',
+    actionType: 'link',
+  },
+  {
+    id: 'share_story',
+    type: 'social',
+    title: 'Share to Story',
+    description: 'Share Duck Duck Jeep to your Telegram story',
+    reward: 20000,
+    rewardType: 'coins',
+    icon: '📱',
+    action: 'share_story',
+    actionType: 'internal',
+  },
+];
+
+// Partner tasks - Cross-promo with other apps/games (REVENUE GENERATOR)
+const partnerTasks: Task[] = [
+  {
+    id: 'partner_wallet',
+    type: 'partner',
+    title: 'Connect TON Wallet',
+    description: 'Connect your TON wallet to earn bonus',
+    reward: 100000,
+    rewardType: 'coins',
+    icon: '💎',
+    action: 'connect_wallet',
+    actionType: 'internal',
+  },
+  {
+    id: 'partner_premium',
+    type: 'partner',
+    title: 'Telegram Premium',
+    description: 'Have Telegram Premium for exclusive bonus',
+    reward: 50000,
+    rewardType: 'coins',
+    icon: '⭐',
+    action: 'check_premium',
+    actionType: 'internal',
+  },
+  // Placeholder for partner game installs - these generate revenue
+  {
+    id: 'partner_game_1',
+    type: 'partner',
+    title: 'Play Hamster Kombat',
+    description: 'Play Hamster Kombat and reach level 5',
+    reward: 75000,
+    rewardType: 'coins',
+    icon: '🐹',
+    action: 'https://t.me/hamster_kombat_bot',
+    actionType: 'telegram',
+  },
+  {
+    id: 'partner_game_2',
+    type: 'partner',
+    title: 'Try Notcoin',
+    description: 'Play Notcoin and earn 1000 coins',
+    reward: 50000,
+    rewardType: 'coins',
+    icon: '🪙',
+    action: 'https://t.me/notcoin_bot',
+    actionType: 'telegram',
+  },
+];
+
+// Achievement tasks - One-time milestones
+const achievementTasks: Task[] = [
+  {
+    id: 'achieve_10k_taps',
+    type: 'achievement',
+    title: 'Beginner Tapper',
+    description: 'Reach 10,000 total taps',
+    reward: 10000,
+    rewardType: 'coins',
+    icon: '🥉',
+    action: 'taps',
+    actionType: 'internal',
+    requirements: { taps: 10000 },
+  },
+  {
+    id: 'achieve_100k_taps',
+    type: 'achievement',
+    title: 'Pro Tapper',
+    description: 'Reach 100,000 total taps',
+    reward: 50000,
+    rewardType: 'coins',
+    icon: '🥈',
+    action: 'taps',
+    actionType: 'internal',
+    requirements: { taps: 100000 },
+  },
+  {
+    id: 'achieve_1m_taps',
+    type: 'achievement',
+    title: 'Tap Legend',
+    description: 'Reach 1,000,000 total taps',
+    reward: 500000,
+    rewardType: 'coins',
+    icon: '🥇',
+    action: 'taps',
+    actionType: 'internal',
+    requirements: { taps: 1000000 },
+  },
+  {
+    id: 'achieve_5_referrals',
+    type: 'achievement',
+    title: 'Friendly Duck',
+    description: 'Invite 5 friends to play',
+    reward: 100000,
+    rewardType: 'coins',
+    icon: '🤝',
+    action: 'referrals',
+    actionType: 'internal',
+    requirements: { referrals: 5 },
+  },
+  {
+    id: 'achieve_20_referrals',
+    type: 'achievement',
+    title: 'Popular Duck',
+    description: 'Invite 20 friends to play',
+    reward: 500000,
+    rewardType: 'coins',
+    icon: '🌟',
+    action: 'referrals',
+    actionType: 'internal',
+    requirements: { referrals: 20 },
+  },
+  {
+    id: 'achieve_100_referrals',
+    type: 'achievement',
+    title: 'Duck Influencer',
+    description: 'Invite 100 friends to play',
+    reward: 2000000,
+    rewardType: 'coins',
+    icon: '👑',
+    action: 'referrals',
+    actionType: 'internal',
+    requirements: { referrals: 100 },
+  },
+];
+
+// In-memory storage for completed tasks (replace with DB in production)
+const completedTasks: Map<string, Set<string>> = new Map();
+const dailyTaskProgress: Map<string, Map<string, number>> = new Map();
+
+// GET /api/tasks - Get all available tasks for a user
+router.get('/:telegramId', (req: Request, res: Response) => {
+  const { telegramId } = req.params;
+  
+  const userCompleted = completedTasks.get(telegramId) || new Set();
+  const userProgress = dailyTaskProgress.get(telegramId) || new Map();
+  
+  const allTasks = [
+    ...dailyTasks.map(t => ({
+      ...t,
+      isCompleted: userCompleted.has(t.id),
+      progress: userProgress.get(t.id) || 0,
+    })),
+    ...socialTasks.map(t => ({
+      ...t,
+      isCompleted: userCompleted.has(t.id),
+    })),
+    ...partnerTasks.map(t => ({
+      ...t,
+      isCompleted: userCompleted.has(t.id),
+    })),
+    ...achievementTasks.map(t => ({
+      ...t,
+      isCompleted: userCompleted.has(t.id),
+    })),
+  ];
+  
+  res.json({
+    tasks: allTasks,
+    dailyReset: getNextDailyReset(),
+    totalCompleted: userCompleted.size,
+    totalRewardsEarned: calculateTotalRewards(userCompleted),
+  });
+});
+
+// POST /api/tasks/:taskId/claim - Claim a task reward
+router.post('/:telegramId/claim/:taskId', (req: Request, res: Response) => {
+  const { telegramId, taskId } = req.params;
+  
+  // Find the task
+  const allTasks = [...dailyTasks, ...socialTasks, ...partnerTasks, ...achievementTasks];
+  const task = allTasks.find(t => t.id === taskId);
+  
+  if (!task) {
+    return res.status(404).json({ error: 'Task not found' });
+  }
+  
+  // Check if already completed
+  let userCompleted = completedTasks.get(telegramId);
+  if (!userCompleted) {
+    userCompleted = new Set();
+    completedTasks.set(telegramId, userCompleted);
+  }
+  
+  if (userCompleted.has(taskId)) {
+    return res.status(400).json({ error: 'Task already completed' });
+  }
+  
+  // Mark as completed
+  userCompleted.add(taskId);
+  
+  res.json({
+    success: true,
+    reward: task.reward,
+    rewardType: task.rewardType,
+    message: `Claimed ${task.reward.toLocaleString()} ${task.rewardType}!`,
+  });
+});
+
+// POST /api/tasks/:taskId/progress - Update task progress
+router.post('/:telegramId/progress/:taskId', (req: Request, res: Response) => {
+  const { telegramId, taskId } = req.params;
+  const { progress } = req.body;
+  
+  let userProgress = dailyTaskProgress.get(telegramId);
+  if (!userProgress) {
+    userProgress = new Map();
+    dailyTaskProgress.set(telegramId, userProgress);
+  }
+  
+  const currentProgress = userProgress.get(taskId) || 0;
+  userProgress.set(taskId, currentProgress + (progress || 1));
+  
+  res.json({
+    success: true,
+    taskId,
+    progress: userProgress.get(taskId),
+  });
+});
+
+// GET /api/tasks/combo - Get today's daily combo
+router.get('/combo/today', (req: Request, res: Response) => {
+  const combo = getDailyCombo();
+  res.json({
+    combo: combo.duckIds,
+    reward: 5000000, // 5M coins like Hamster Kombat
+    expiresAt: getNextDailyReset(),
+  });
+});
+
+// POST /api/tasks/combo/check - Check if combo is correct
+router.post('/combo/check', (req: Request, res: Response) => {
+  const { telegramId, selectedDucks } = req.body;
+  const combo = getDailyCombo();
+  
+  const isCorrect = 
+    selectedDucks.length === 3 &&
+    selectedDucks.every((d: string) => combo.duckIds.includes(d)) &&
+    combo.duckIds.every((d: string) => selectedDucks.includes(d));
+  
+  if (isCorrect) {
+    // Mark combo as claimed for today
+    const today = new Date().toISOString().split('T')[0];
+    const comboKey = `combo_${today}`;
+    
+    let userCompleted = completedTasks.get(telegramId);
+    if (!userCompleted) {
+      userCompleted = new Set();
+      completedTasks.set(telegramId, userCompleted);
+    }
+    
+    if (userCompleted.has(comboKey)) {
+      return res.json({ correct: true, alreadyClaimed: true });
+    }
+    
+    userCompleted.add(comboKey);
+    
+    return res.json({
+      correct: true,
+      reward: 5000000,
+      message: 'Congratulations! You found the Daily Combo! +5,000,000 coins!',
+    });
+  }
+  
+  res.json({ correct: false, message: 'Wrong combo, try again!' });
+});
+
+// Helper functions
+function getNextDailyReset(): string {
+  const now = new Date();
+  const tomorrow = new Date(now);
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  tomorrow.setUTCHours(0, 0, 0, 0);
+  return tomorrow.toISOString();
+}
+
+function calculateTotalRewards(completed: Set<string>): number {
+  const allTasks = [...dailyTasks, ...socialTasks, ...partnerTasks, ...achievementTasks];
+  return allTasks
+    .filter(t => completed.has(t.id))
+    .reduce((sum, t) => sum + t.reward, 0);
+}
+
+function getDailyCombo(): { duckIds: string[]; date: string } {
+  // Generate deterministic combo based on date
+  const today = new Date().toISOString().split('T')[0];
+  const allDucks = [
+    'freedom', 'rising_sun', 'highland', 'outback', 'carnival',
+    'safari', 'viking', 'pharaoh', 'maple', 'bollywood'
+  ];
+  
+  // Use date as seed for "random" but consistent selection
+  const seed = today.split('-').reduce((a, b) => a + parseInt(b), 0);
+  const shuffled = [...allDucks].sort(() => 
+    Math.sin(seed * allDucks.indexOf(allDucks[0])) - 0.5
+  );
+  
+  return {
+    duckIds: shuffled.slice(0, 3),
+    date: today,
+  };
+}
+
+export default router;
