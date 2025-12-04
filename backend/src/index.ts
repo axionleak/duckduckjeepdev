@@ -10,6 +10,7 @@ import leaderboardRoutes from './routes/leaderboard.js';
 import referralRoutes from './routes/referrals.js';
 import taskRoutes from './routes/tasks.js';
 import airdropRoutes from './routes/airdrop.js';
+import squadRoutes from './routes/squads.js';
 
 dotenv.config();
 
@@ -36,6 +37,7 @@ app.use('/api/leaderboard', leaderboardRoutes);
 app.use('/api/referrals', referralRoutes);
 app.use('/api/tasks', taskRoutes);
 app.use('/api/airdrop', airdropRoutes);
+app.use('/api/squads', squadRoutes);
 
 // Error handling
 app.use((err: Error, req: express.Request, res: express.Response, next: express.NextFunction) => {

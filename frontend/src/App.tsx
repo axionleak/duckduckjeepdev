@@ -15,6 +15,8 @@ import { FriendsScreen } from './components/FriendsScreen';
 import { WalletScreen } from './components/WalletScreen';
 import { EarnScreen } from './components/EarnScreen';
 import { AirdropScreen } from './components/AirdropScreen';
+import { LeaderboardScreen } from './components/LeaderboardScreen';
+import { SquadScreen } from './components/SquadScreen';
 import { TelegramDuck } from './components/TelegramDuck';
 import './App.css';
 
@@ -83,6 +85,8 @@ function App() {
           >
             {activeTab === 'home' && <TapArea />}
             {activeTab === 'earn' && <EarnScreen />}
+            {activeTab === 'leaderboard' && <LeaderboardScreen />}
+            {activeTab === 'squads' && <SquadScreen />}
             {activeTab === 'ducks' && <DuckScreen />}
             {activeTab === 'garage' && <GarageScreen />}
             {activeTab === 'tracks' && <TracksScreen />}
