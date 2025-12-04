@@ -12,6 +12,7 @@ import taskRoutes from './routes/tasks.js';
 import airdropRoutes from './routes/airdrop.js';
 import squadRoutes from './routes/squads.js';
 import paymentRoutes from './routes/payments.js';
+import { bot, botWebhook, startPolling } from './bot/index.js';
 
 dotenv.config();
 
@@ -41,6 +42,12 @@ app.use('/api/airdrop', airdropRoutes);
 app.use('/api/squads', squadRoutes);
 app.use('/api/payments', paymentRoutes);
 
+// Telegram Bot Webhook (for production)
+if (botWebhook) {
+  app.use('/bot/webhook', botWebhook);
+  console.log('🤖 Bot webhook endpoint: /bot/webhook');
+}
+
 // Error handling
 app.use((err: Error, req: express.Request, res: express.Response, next: express.NextFunction) => {
   console.error(err.stack);
@@ -51,6 +58,11 @@ app.use((err: Error, req: express.Request, res: express.Response, next: express.
 app.listen(PORT, () => {
   console.log(`🦆 Duck Duck Jeep API running on port ${PORT}`);
   console.log(`📍 Environment: ${process.env.NODE_ENV || 'development'}`);
+  
+  // Start bot polling in development (use webhook in production)
+  if (process.env.NODE_ENV !== 'production' && bot) {
+    startPolling().catch(console.error);
+  }
 });
 
 export default app;

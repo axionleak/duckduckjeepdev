@@ -1,6 +1,7 @@
 // Telegram Stars Payment Routes for Duck Duck Jeep
 
 import { Router, Request, Response } from 'express';
+import { createInvoiceLink } from '../bot/index.js';
 
 const router = Router();
 
@@ -194,6 +195,9 @@ router.post('/create-invoice', async (req: Request, res: Response) => {
       return res.status(404).json({ error: 'Item not found' });
     }
 
+    // Try to create a real invoice link via the bot
+    const invoiceUrl = await createInvoiceLink(itemId, parseInt(telegramId));
+
     // Create invoice payload for Telegram Stars
     // The frontend will use this with Telegram WebApp.openInvoice()
     const invoicePayload = {
@@ -221,6 +225,7 @@ router.post('/create-invoice', async (req: Request, res: Response) => {
     res.json({
       success: true,
       invoiceId,
+      invoiceUrl, // Real Telegram invoice URL
       item,
       invoicePayload,
       starsPrice: item.starsPrice,
