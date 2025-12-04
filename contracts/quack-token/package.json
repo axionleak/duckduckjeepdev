@@ -2,19 +2,23 @@
   "name": "quack-token",
   "version": "1.0.0",
   "description": "$QUACK Token - Duck Duck Jeep Jetton on TON",
+  "type": "module",
   "scripts": {
-    "build": "npx blueprint build",
-    "deploy": "npx blueprint run deploy",
-    "test": "npx blueprint test"
+    "build": "tsc",
+    "deploy": "tsx scripts/deploy.ts",
+    "deploy:testnet": "TON_NETWORK=testnet tsx scripts/deploy.ts",
+    "deploy:mainnet": "TON_NETWORK=mainnet tsx scripts/deploy.ts",
+    "test": "vitest"
   },
   "dependencies": {
-    "@ton/blueprint": "^0.22.0",
     "@ton/core": "^0.62.0",
     "@ton/crypto": "^3.3.0",
-    "@ton/sandbox": "^0.20.0",
     "@ton/ton": "^15.1.0"
   },
   "devDependencies": {
-    "typescript": "^5.7.2"
+    "@types/node": "^24.10.1",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
   }
 }
