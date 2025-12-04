@@ -1,0 +1,13 @@
+{
+  "name": "duckduckjeep-api",
+  "version": "1.0.0",
+  "description": "Duck Duck Jeep - Backend API Server",
+  "engines": {
+    "node": "20.x"
+  },
+  "scripts": {
+    "postinstall": "cd backend && npm install",
+    "build": "cd backend && npm run build",
+    "start": "cd backend && npm start"
+  }
+}
