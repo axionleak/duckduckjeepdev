@@ -86,7 +86,7 @@ if (bot) {
       return;
     }
 
-    const player = getOrCreatePlayer(userId, ctx.from?.username);
+    const player = await getOrCreatePlayer(userId, ctx.from?.username);
     
     // Check for expired boosts/premium
     const now = Date.now();
@@ -296,7 +296,7 @@ if (bot) {
 
       if (itemId.startsWith('coins_')) {
         // Add coins to player account
-        const player = addCoins(telegramId, item.value, item.stars, paymentId);
+        const player = await addCoins(telegramId, item.value, item.stars, paymentId);
         confirmationMessage = 
           `✅ **Purchase Successful!**\n\n` +
           `🪙 You received **${item.value.toLocaleString()} coins**!\n\n` +
@@ -306,14 +306,14 @@ if (bot) {
         // Activate boost
         const durationMs = itemId.includes('30m') ? 30 * 60 * 1000 : 60 * 60 * 1000;
         const duration = itemId.includes('30m') ? '30 minutes' : '1 hour';
-        activateBoost(telegramId, item.value, durationMs, item.stars, paymentId);
+        await activateBoost(telegramId, item.value, durationMs, item.stars, paymentId);
         confirmationMessage = 
           `✅ **Purchase Successful!**\n\n` +
           `⚡ **${item.value}x Boost** activated for ${duration}!\n\n` +
           `Your earnings are now multiplied! 🚀`;
       } else if (itemId.startsWith('premium_')) {
         // Activate premium
-        activatePremium(telegramId, item.value, item.stars, paymentId);
+        await activatePremium(telegramId, item.value, item.stars, paymentId);
         const duration = itemId.includes('lifetime') ? 'LIFETIME' : `${item.value} days`;
         confirmationMessage = 
           `✅ **Purchase Successful!**\n\n` +

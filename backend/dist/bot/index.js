@@ -73,7 +73,7 @@ if (exports.bot) {
             await ctx.reply('Unable to get your user ID');
             return;
         }
-        const player = (0, playerStore_js_1.getOrCreatePlayer)(userId, ctx.from?.username);
+        const player = await (0, playerStore_js_1.getOrCreatePlayer)(userId, ctx.from?.username);
         // Check for expired boosts/premium
         const now = Date.now();
         let boostStatus = 'None active';
@@ -240,7 +240,7 @@ if (exports.bot) {
             let confirmationMessage = '';
             if (itemId.startsWith('coins_')) {
                 // Add coins to player account
-                const player = (0, playerStore_js_1.addCoins)(telegramId, item.value, item.stars, paymentId);
+                const player = await (0, playerStore_js_1.addCoins)(telegramId, item.value, item.stars, paymentId);
                 confirmationMessage =
                     `✅ **Purchase Successful!**\n\n` +
                         `🪙 You received **${item.value.toLocaleString()} coins**!\n\n` +
@@ -251,7 +251,7 @@ if (exports.bot) {
                 // Activate boost
                 const durationMs = itemId.includes('30m') ? 30 * 60 * 1000 : 60 * 60 * 1000;
                 const duration = itemId.includes('30m') ? '30 minutes' : '1 hour';
-                (0, playerStore_js_1.activateBoost)(telegramId, item.value, durationMs, item.stars, paymentId);
+                await (0, playerStore_js_1.activateBoost)(telegramId, item.value, durationMs, item.stars, paymentId);
                 confirmationMessage =
                     `✅ **Purchase Successful!**\n\n` +
                         `⚡ **${item.value}x Boost** activated for ${duration}!\n\n` +
@@ -259,7 +259,7 @@ if (exports.bot) {
             }
             else if (itemId.startsWith('premium_')) {
                 // Activate premium
-                (0, playerStore_js_1.activatePremium)(telegramId, item.value, item.stars, paymentId);
+                await (0, playerStore_js_1.activatePremium)(telegramId, item.value, item.stars, paymentId);
                 const duration = itemId.includes('lifetime') ? 'LIFETIME' : `${item.value} days`;
                 confirmationMessage =
                     `✅ **Purchase Successful!**\n\n` +

@@ -17,9 +17,14 @@ const airdrop_js_1 = __importDefault(require("./routes/airdrop.js"));
 const squads_js_1 = __importDefault(require("./routes/squads.js"));
 const payments_js_1 = __importDefault(require("./routes/payments.js"));
 const index_js_1 = require("./bot/index.js");
+const index_js_2 = require("./db/index.js");
 dotenv_1.default.config();
 const app = (0, express_1.default)();
 const PORT = process.env.PORT || 3001;
+// Initialize database
+(0, index_js_2.initDatabase)().catch(err => {
+    console.error('Failed to initialize database:', err);
+});
 // Middleware
 app.use((0, helmet_1.default)());
 app.use((0, cors_1.default)({

@@ -1,7 +1,7 @@
-// Duck Duck Jeep - Player Store (Shared State)
-// This provides a central store for player data that can be accessed by both routes and bot
+// Duck Duck Jeep - Player Store (Database-backed)
 
 import { v4 as uuidv4 } from 'uuid';
+import { query } from '../db/index.js';
 
 export interface Player {
   id: string;
@@ -25,18 +25,6 @@ export interface Player {
   referralEarnings: number;
   createdAt: number;
   lastActive: number;
-  ducks: Record<string, any>;
-  jeep: {
-    engineLevel: number;
-    suspensionLevel: number;
-    tiresLevel: number;
-    armorLevel: number;
-    liftKit: boolean;
-    winch: boolean;
-    lightBar: boolean;
-  };
-  tracks: Record<string, any>;
-  // Premium & Boost status
   premium: {
     active: boolean;
     expiresAt: number | null;
@@ -47,207 +35,259 @@ export interface Player {
     multiplier: number;
     expiresAt: number | null;
   };
-  purchases: Array<{
-    itemId: string;
-    starsSpent: number;
-    timestamp: number;
-    telegramPaymentId: string;
-  }>;
 }
 
-// In-memory storage (replace with database in production)
-const players = new Map<string, Player>();
+// Convert database row to Player object
+function rowToPlayer(row: any): Player {
+  return {
+    id: row.id,
+    telegramId: row.telegram_id,
+    username: row.username || `Player${row.telegram_id}`,
+    quackBalance: parseInt(row.quack_balance) || 0,
+    totalEarned: parseInt(row.total_earned) || 0,
+    totalSpentStars: parseInt(row.total_spent_stars) || 0,
+    energy: parseInt(row.energy) || 1000,
+    maxEnergy: parseInt(row.max_energy) || 1000,
+    energyRegenRate: parseFloat(row.energy_regen_rate) || 1,
+    lastEnergyUpdate: parseInt(row.last_energy_update) || Date.now(),
+    passiveIncomeRate: parseFloat(row.passive_income_rate) || 0,
+    lastPassiveCollection: parseInt(row.last_passive_collection) || Date.now(),
+    selectedDuckId: row.selected_duck_id || 'snowbird',
+    selectedJeepId: row.selected_jeep_id || 'starter',
+    selectedTrackId: row.selected_track_id || 'moab',
+    referralCode: row.referral_code,
+    referredBy: row.referred_by,
+    referralCount: parseInt(row.referral_count) || 0,
+    referralEarnings: parseInt(row.referral_earnings) || 0,
+    createdAt: parseInt(row.created_at) || Date.now(),
+    lastActive: parseInt(row.last_active) || Date.now(),
+    premium: {
+      active: row.premium_active || false,
+      expiresAt: row.premium_expires_at ? parseInt(row.premium_expires_at) : null,
+      isLifetime: row.premium_is_lifetime || false,
+    },
+    boost: {
+      active: row.boost_active || false,
+      multiplier: parseFloat(row.boost_multiplier) || 1,
+      expiresAt: row.boost_expires_at ? parseInt(row.boost_expires_at) : null,
+    },
+  };
+}
 
 // Get player by Telegram ID
-export function getPlayerByTelegramId(telegramId: string | number): Player | undefined {
-  const playerId = `player_${telegramId}`;
-  return players.get(playerId);
+export async function getPlayerByTelegramId(telegramId: string | number): Promise<Player | null> {
+  try {
+    const result = await query('SELECT * FROM players WHERE telegram_id = $1', [String(telegramId)]);
+    if (result.rows.length === 0) return null;
+    return rowToPlayer(result.rows[0]);
+  } catch (error) {
+    console.error('Error getting player:', error);
+    return null;
+  }
 }
 
 // Get player by player ID
-export function getPlayer(playerId: string): Player | undefined {
-  return players.get(playerId);
+export async function getPlayer(playerId: string): Promise<Player | null> {
+  try {
+    const result = await query('SELECT * FROM players WHERE id = $1', [playerId]);
+    if (result.rows.length === 0) return null;
+    return rowToPlayer(result.rows[0]);
+  } catch (error) {
+    console.error('Error getting player:', error);
+    return null;
+  }
 }
 
 // Create or get player
-export function getOrCreatePlayer(telegramId: string | number, username?: string, referralCode?: string): Player {
-  const playerId = `player_${telegramId}`;
-  let player = players.get(playerId);
+export async function getOrCreatePlayer(telegramId: string | number, username?: string, referralCode?: string): Promise<Player> {
+  const tid = String(telegramId);
+  
+  // Try to get existing player
+  let player = await getPlayerByTelegramId(tid);
+  if (player) {
+    // Update last active
+    await query('UPDATE players SET last_active = $1 WHERE telegram_id = $2', [Date.now(), tid]);
+    player.lastActive = Date.now();
+    return player;
+  }
 
-  if (!player) {
-    player = {
-      id: playerId,
-      telegramId: String(telegramId),
-      username: username || `Player${telegramId}`,
-      quackBalance: 100,
-      totalEarned: 100,
-      totalSpentStars: 0,
-      energy: 1000,
-      maxEnergy: 1000,
-      energyRegenRate: 1,
-      lastEnergyUpdate: Date.now(),
-      passiveIncomeRate: 0,
-      lastPassiveCollection: Date.now(),
-      selectedDuckId: 'snowbird',
-      selectedJeepId: 'starter',
-      selectedTrackId: 'moab',
-      referralCode: uuidv4().substring(0, 8).toUpperCase(),
-      referredBy: referralCode || null,
-      referralCount: 0,
-      referralEarnings: 0,
-      createdAt: Date.now(),
-      lastActive: Date.now(),
-      ducks: {},
-      jeep: {
-        engineLevel: 1,
-        suspensionLevel: 1,
-        tiresLevel: 1,
-        armorLevel: 1,
-        liftKit: false,
-        winch: false,
-        lightBar: false,
-      },
-      tracks: {},
-      premium: {
-        active: false,
-        expiresAt: null,
-        isLifetime: false,
-      },
-      boost: {
-        active: false,
-        multiplier: 1,
-        expiresAt: null,
-      },
-      purchases: [],
-    };
+  // Create new player
+  const playerId = `player_${tid}`;
+  const refCode = uuidv4().substring(0, 8).toUpperCase();
+  const now = Date.now();
 
-    players.set(playerId, player);
+  try {
+    await query(`
+      INSERT INTO players (
+        id, telegram_id, username, quack_balance, total_earned, total_spent_stars,
+        energy, max_energy, energy_regen_rate, last_energy_update,
+        passive_income_rate, last_passive_collection,
+        selected_duck_id, selected_jeep_id, selected_track_id,
+        referral_code, referred_by, referral_count, referral_earnings,
+        premium_active, premium_expires_at, premium_is_lifetime,
+        boost_active, boost_multiplier, boost_expires_at,
+        created_at, last_active
+      ) VALUES (
+        $1, $2, $3, 100, 100, 0,
+        1000, 1000, 1, $4,
+        0, $4,
+        'snowbird', 'starter', 'moab',
+        $5, $6, 0, 0,
+        false, NULL, false,
+        false, 1, NULL,
+        $4, $4
+      )
+    `, [playerId, tid, username || `Player${tid}`, now, refCode, referralCode || null]);
+
+    console.log(`🦆 New player created: ${username || tid} (${tid})`);
 
     // Handle referral bonus
     if (referralCode) {
-      const referrer = Array.from(players.values()).find(p => p.referralCode === referralCode);
-      if (referrer) {
-        referrer.referralCount += 1;
-        referrer.quackBalance += 500;
-        referrer.referralEarnings += 500;
-        player.quackBalance += 500;
-        player.totalEarned += 500;
+      const referrer = await query('SELECT * FROM players WHERE referral_code = $1', [referralCode]);
+      if (referrer.rows.length > 0) {
+        const referrerId = referrer.rows[0].id;
+        await query(`
+          UPDATE players SET 
+            referral_count = referral_count + 1,
+            quack_balance = quack_balance + 500,
+            referral_earnings = referral_earnings + 500
+          WHERE id = $1
+        `, [referrerId]);
+        await query(`
+          UPDATE players SET quack_balance = quack_balance + 500, total_earned = total_earned + 500
+          WHERE telegram_id = $1
+        `, [tid]);
       }
     }
 
-    console.log(`🦆 New player created: ${player.username} (${telegramId})`);
+    return (await getPlayerByTelegramId(tid))!;
+  } catch (error) {
+    console.error('Error creating player:', error);
+    throw error;
   }
-
-  return player;
-}
-
-// Update player
-export function updatePlayer(playerId: string, updates: Partial<Player>): Player | undefined {
-  const player = players.get(playerId);
-  if (player) {
-    Object.assign(player, updates);
-    players.set(playerId, player);
-  }
-  return player;
 }
 
 // Add coins to player
-export function addCoins(telegramId: string | number, amount: number, starsSpent: number, paymentId: string): Player | undefined {
-  const player = getOrCreatePlayer(telegramId);
+export async function addCoins(telegramId: string | number, amount: number, starsSpent: number, paymentId: string): Promise<Player | null> {
+  const tid = String(telegramId);
   
-  player.quackBalance += amount;
-  player.totalEarned += amount;
-  player.totalSpentStars += starsSpent;
-  player.purchases.push({
-    itemId: `coins_${amount}`,
-    starsSpent,
-    timestamp: Date.now(),
-    telegramPaymentId: paymentId,
-  });
+  try {
+    const player = await getOrCreatePlayer(tid);
+    
+    await query(`
+      UPDATE players SET 
+        quack_balance = quack_balance + $1,
+        total_earned = total_earned + $1,
+        total_spent_stars = total_spent_stars + $2
+      WHERE telegram_id = $3
+    `, [amount, starsSpent, tid]);
 
-  console.log(`💰 Added ${amount} coins to player ${telegramId}. New balance: ${player.quackBalance}`);
-  return player;
+    await query(`
+      INSERT INTO purchases (player_id, telegram_id, item_id, stars_spent, telegram_payment_id, created_at)
+      VALUES ($1, $2, $3, $4, $5, $6)
+    `, [player.id, tid, `coins_${amount}`, starsSpent, paymentId, Date.now()]);
+
+    console.log(`💰 Added ${amount} coins to player ${tid}. Stars spent: ${starsSpent}`);
+    
+    return await getPlayerByTelegramId(tid);
+  } catch (error) {
+    console.error('Error adding coins:', error);
+    return null;
+  }
 }
 
 // Activate boost for player
-export function activateBoost(telegramId: string | number, multiplier: number, durationMs: number, starsSpent: number, paymentId: string): Player | undefined {
-  const player = getOrCreatePlayer(telegramId);
+export async function activateBoost(telegramId: string | number, multiplier: number, durationMs: number, starsSpent: number, paymentId: string): Promise<Player | null> {
+  const tid = String(telegramId);
+  const expiresAt = Date.now() + durationMs;
   
-  player.boost = {
-    active: true,
-    multiplier,
-    expiresAt: Date.now() + durationMs,
-  };
-  player.totalSpentStars += starsSpent;
-  player.purchases.push({
-    itemId: `boost_${multiplier}x`,
-    starsSpent,
-    timestamp: Date.now(),
-    telegramPaymentId: paymentId,
-  });
+  try {
+    const player = await getOrCreatePlayer(tid);
+    
+    await query(`
+      UPDATE players SET 
+        boost_active = true,
+        boost_multiplier = $1,
+        boost_expires_at = $2,
+        total_spent_stars = total_spent_stars + $3
+      WHERE telegram_id = $4
+    `, [multiplier, expiresAt, starsSpent, tid]);
 
-  console.log(`⚡ Activated ${multiplier}x boost for player ${telegramId} until ${new Date(player.boost.expiresAt!).toISOString()}`);
-  return player;
+    await query(`
+      INSERT INTO purchases (player_id, telegram_id, item_id, stars_spent, telegram_payment_id, created_at)
+      VALUES ($1, $2, $3, $4, $5, $6)
+    `, [player.id, tid, `boost_${multiplier}x`, starsSpent, paymentId, Date.now()]);
+
+    console.log(`⚡ Activated ${multiplier}x boost for player ${tid}`);
+    
+    return await getPlayerByTelegramId(tid);
+  } catch (error) {
+    console.error('Error activating boost:', error);
+    return null;
+  }
 }
 
 // Activate premium for player
-export function activatePremium(telegramId: string | number, days: number, starsSpent: number, paymentId: string): Player | undefined {
-  const player = getOrCreatePlayer(telegramId);
-  
+export async function activatePremium(telegramId: string | number, days: number, starsSpent: number, paymentId: string): Promise<Player | null> {
+  const tid = String(telegramId);
   const isLifetime = days >= 36500;
-  player.premium = {
-    active: true,
-    expiresAt: isLifetime ? null : Date.now() + days * 24 * 60 * 60 * 1000,
-    isLifetime,
-  };
-  player.totalSpentStars += starsSpent;
-  player.purchases.push({
-    itemId: isLifetime ? 'premium_lifetime' : `premium_${days}d`,
-    starsSpent,
-    timestamp: Date.now(),
-    telegramPaymentId: paymentId,
-  });
-
-  console.log(`⭐ Activated premium for player ${telegramId}${isLifetime ? ' (LIFETIME)' : ` for ${days} days`}`);
-  return player;
-}
-
-// Check and update boost/premium status
-export function refreshPlayerStatus(player: Player): void {
-  const now = Date.now();
+  const expiresAt = isLifetime ? null : Date.now() + days * 24 * 60 * 60 * 1000;
   
-  // Check boost expiry
-  if (player.boost.active && player.boost.expiresAt && now > player.boost.expiresAt) {
-    player.boost = { active: false, multiplier: 1, expiresAt: null };
-    console.log(`⚡ Boost expired for player ${player.telegramId}`);
-  }
-  
-  // Check premium expiry (unless lifetime)
-  if (player.premium.active && !player.premium.isLifetime && player.premium.expiresAt && now > player.premium.expiresAt) {
-    player.premium = { active: false, expiresAt: null, isLifetime: false };
-    console.log(`⭐ Premium expired for player ${player.telegramId}`);
+  try {
+    const player = await getOrCreatePlayer(tid);
+    
+    await query(`
+      UPDATE players SET 
+        premium_active = true,
+        premium_expires_at = $1,
+        premium_is_lifetime = $2,
+        total_spent_stars = total_spent_stars + $3
+      WHERE telegram_id = $4
+    `, [expiresAt, isLifetime, starsSpent, tid]);
+
+    await query(`
+      INSERT INTO purchases (player_id, telegram_id, item_id, stars_spent, telegram_payment_id, created_at)
+      VALUES ($1, $2, $3, $4, $5, $6)
+    `, [player.id, tid, isLifetime ? 'premium_lifetime' : `premium_${days}d`, starsSpent, paymentId, Date.now()]);
+
+    console.log(`⭐ Activated premium for player ${tid}${isLifetime ? ' (LIFETIME)' : ''}`);
+    
+    return await getPlayerByTelegramId(tid);
+  } catch (error) {
+    console.error('Error activating premium:', error);
+    return null;
   }
 }
 
-// Get all players (for leaderboard etc)
-export function getAllPlayers(): Player[] {
-  return Array.from(players.values());
+// Get all players (for leaderboard)
+export async function getAllPlayers(): Promise<Player[]> {
+  try {
+    const result = await query('SELECT * FROM players ORDER BY quack_balance DESC LIMIT 100');
+    return result.rows.map(rowToPlayer);
+  } catch (error) {
+    console.error('Error getting all players:', error);
+    return [];
+  }
 }
 
 // Get player count
-export function getPlayerCount(): number {
-  return players.size;
+export async function getPlayerCount(): Promise<number> {
+  try {
+    const result = await query('SELECT COUNT(*) as count FROM players');
+    return parseInt(result.rows[0].count) || 0;
+  } catch (error) {
+    console.error('Error getting player count:', error);
+    return 0;
+  }
 }
 
 export default {
   getPlayerByTelegramId,
   getPlayer,
   getOrCreatePlayer,
-  updatePlayer,
   addCoins,
   activateBoost,
   activatePremium,
-  refreshPlayerStatus,
   getAllPlayers,
   getPlayerCount,
 };

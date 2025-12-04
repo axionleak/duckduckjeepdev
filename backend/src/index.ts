@@ -13,11 +13,17 @@ import airdropRoutes from './routes/airdrop.js';
 import squadRoutes from './routes/squads.js';
 import paymentRoutes from './routes/payments.js';
 import { bot, botWebhook, startPolling } from './bot/index.js';
+import { initDatabase } from './db/index.js';
 
 dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 3001;
+
+// Initialize database
+initDatabase().catch(err => {
+  console.error('Failed to initialize database:', err);
+});
 
 // Middleware
 app.use(helmet());
