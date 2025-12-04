@@ -17,6 +17,7 @@ import { EarnScreen } from './components/EarnScreen';
 import { AirdropScreen } from './components/AirdropScreen';
 import { LeaderboardScreen } from './components/LeaderboardScreen';
 import { SquadScreen } from './components/SquadScreen';
+import ShopScreen from './components/ShopScreen';
 import { TelegramDuck } from './components/TelegramDuck';
 import './App.css';
 
@@ -94,6 +95,7 @@ function App() {
             {activeTab === 'friends' && <FriendsScreen />}
             {activeTab === 'airdrop' && <AirdropScreen />}
             {activeTab === 'wallet' && <WalletScreen />}
+            {activeTab === 'shop' && <ShopScreen />}
           </motion.main>
         </AnimatePresence>
 

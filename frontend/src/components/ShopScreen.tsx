@@ -1,0 +1,312 @@
+// Shop Screen - Telegram Stars Payments
+
+import { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { useGameStore } from '../store/gameStore';
+
+interface ShopItem {
+  id: string;
+  name: string;
+  description: string;
+  starsPrice: number;
+  type: 'coins' | 'boost' | 'premium';
+  value: number;
+  icon: string;
+  popular?: boolean;
+  bestValue?: boolean;
+}
+
+interface ShopData {
+  coins: ShopItem[];
+  boosts: ShopItem[];
+  premium: ShopItem[];
+}
+
+export default function ShopScreen() {
+  const [activeTab, setActiveTab] = useState<'coins' | 'boosts' | 'premium'>('coins');
+  const [shop, setShop] = useState<ShopData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [purchasing, setPurchasing] = useState<string | null>(null);
+  const { player, addQuack } = useGameStore();
+
+  const API_URL = import.meta.env.VITE_API_URL || 'https://duckduckjeep-api-8e2278289f0b.herokuapp.com';
+
+  useEffect(() => {
+    fetchShop();
+  }, []);
+
+  const fetchShop = async () => {
+    try {
+      const response = await fetch(`${API_URL}/api/payments/shop`);
+      const data = await response.json();
+      if (data.success) {
+        setShop(data.shop);
+      }
+    } catch (error) {
+      console.error('Failed to fetch shop:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handlePurchase = async (item: ShopItem) => {
+    if (purchasing) return;
+    
+    setPurchasing(item.id);
+    
+    // Haptic feedback
+    window.Telegram?.WebApp?.HapticFeedback?.impactOccurred('medium');
+
+    try {
+      // Create invoice
+      const response = await fetch(`${API_URL}/api/payments/create-invoice`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          telegramId: player?.telegramId || 'demo',
+          itemId: item.id,
+        }),
+      });
+
+      const data = await response.json();
+      
+      if (!data.success) {
+        throw new Error(data.error || 'Failed to create invoice');
+      }
+
+      // For Telegram Mini Apps, we need to use the bot to create an invoice link
+      // For now, show a demo purchase flow
+      if (window.Telegram?.WebApp) {
+        // In production, you'd call your bot API to get an invoice link
+        // Then use: window.Telegram.WebApp.openInvoice(invoiceLink, callback)
+        
+        window.Telegram.WebApp.showPopup(
+          {
+            title: '⭐ Purchase with Stars',
+            message: `Buy ${item.name} for ${item.starsPrice} Stars?\n\n${item.description}`,
+            buttons: [
+              { type: 'cancel' },
+              { type: 'default', text: `Pay ${item.starsPrice} ⭐` },
+            ],
+          },
+          (buttonId: string) => {
+            if (buttonId !== 'cancel') {
+              processPurchase(item);
+            }
+          }
+        );
+      } else {
+        // Demo mode - simulate purchase
+        await processPurchase(item);
+      }
+    } catch (error) {
+      console.error('Purchase error:', error);
+      alert('Purchase failed. Please try again.');
+    } finally {
+      setPurchasing(null);
+    }
+  };
+
+  const processPurchase = async (item: ShopItem) => {
+    try {
+      const response = await fetch(`${API_URL}/api/payments/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          telegramId: player?.telegramId || 'demo',
+          itemId: item.id,
+          paymentId: `demo_${Date.now()}`,
+        }),
+      });
+
+      const data = await response.json();
+      
+      if (data.success) {
+        window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success');
+        
+        if (item.type === 'coins') {
+          addQuack(item.value);
+        }
+        
+        alert(data.reward.message);
+      }
+    } catch (error) {
+      console.error('Verification error:', error);
+    }
+  };
+
+  const tabs = [
+    { id: 'coins', label: '🪙 Coins', icon: '💰' },
+    { id: 'boosts', label: '⚡ Boosts', icon: '🚀' },
+    { id: 'premium', label: '👑 Premium', icon: '⭐' },
+  ];
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center min-h-screen bg-gradient-to-b from-yellow-400 to-orange-500">
+        <div className="animate-spin text-6xl">🦆</div>
+      </div>
+    );
+  }
+
+  const currentItems = shop?.[activeTab] || [];
+
+  return (
+    <div className="min-h-screen bg-gradient-to-b from-yellow-400 to-orange-500 pb-24">
+      {/* Header */}
+      <div className="bg-gradient-to-r from-purple-600 to-pink-600 p-4 text-white">
+        <h1 className="text-2xl font-bold text-center">🛒 Duck Shop</h1>
+        <p className="text-center text-purple-200 text-sm mt-1">
+          Pay with Telegram Stars ⭐
+        </p>
+        
+        {/* Balance Display */}
+        <div className="flex justify-center gap-4 mt-3">
+          <div className="bg-white/20 rounded-full px-4 py-1 flex items-center gap-2">
+            <span>🪙</span>
+            <span className="font-bold">{(player?.quackBalance || 0).toLocaleString()}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex gap-2 p-4 overflow-x-auto">
+        {tabs.map((tab) => (
+          <motion.button
+            key={tab.id}
+            whileTap={{ scale: 0.95 }}
+            onClick={() => setActiveTab(tab.id as any)}
+            className={`px-4 py-2 rounded-full font-bold whitespace-nowrap transition-all ${
+              activeTab === tab.id
+                ? 'bg-white text-purple-600 shadow-lg'
+                : 'bg-white/30 text-white'
+            }`}
+          >
+            {tab.label}
+          </motion.button>
+        ))}
+      </div>
+
+      {/* Items Grid */}
+      <div className="px-4 space-y-3">
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={activeTab}
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -20 }}
+            className="space-y-3"
+          >
+            {currentItems.map((item, index) => (
+              <motion.div
+                key={item.id}
+                initial={{ opacity: 0, x: -20 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay: index * 0.1 }}
+                className={`bg-white rounded-2xl p-4 shadow-lg relative overflow-hidden ${
+                  item.popular ? 'ring-2 ring-yellow-400' : ''
+                } ${item.bestValue ? 'ring-2 ring-green-400' : ''}`}
+              >
+                {/* Badges */}
+                {item.popular && (
+                  <div className="absolute top-0 right-0 bg-yellow-400 text-yellow-900 text-xs font-bold px-3 py-1 rounded-bl-lg">
+                    🔥 POPULAR
+                  </div>
+                )}
+                {item.bestValue && (
+                  <div className="absolute top-0 right-0 bg-green-400 text-green-900 text-xs font-bold px-3 py-1 rounded-bl-lg">
+                    💎 BEST VALUE
+                  </div>
+                )}
+
+                <div className="flex items-center gap-4">
+                  {/* Icon */}
+                  <div className="text-4xl">{item.icon}</div>
+
+                  {/* Details */}
+                  <div className="flex-1">
+                    <h3 className="font-bold text-gray-800">{item.name}</h3>
+                    <p className="text-sm text-gray-500">{item.description}</p>
+                    
+                    {item.type === 'coins' && (
+                      <div className="text-lg font-bold text-yellow-600 mt-1">
+                        +{item.value.toLocaleString()} 🪙
+                      </div>
+                    )}
+                    {item.type === 'boost' && (
+                      <div className="text-lg font-bold text-purple-600 mt-1">
+                        {item.value}x Multiplier ⚡
+                      </div>
+                    )}
+                    {item.type === 'premium' && (
+                      <div className="text-lg font-bold text-pink-600 mt-1">
+                        {item.value >= 365 ? '♾️ Lifetime' : `${item.value} Days`} 👑
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Buy Button */}
+                  <motion.button
+                    whileTap={{ scale: 0.95 }}
+                    onClick={() => handlePurchase(item)}
+                    disabled={purchasing === item.id}
+                    className={`bg-gradient-to-r from-purple-500 to-pink-500 text-white font-bold 
+                      px-4 py-3 rounded-xl flex items-center gap-1 shadow-lg
+                      ${purchasing === item.id ? 'opacity-50' : 'hover:shadow-xl'}`}
+                  >
+                    {purchasing === item.id ? (
+                      <span className="animate-spin">⏳</span>
+                    ) : (
+                      <>
+                        <span>{item.starsPrice}</span>
+                        <span>⭐</span>
+                      </>
+                    )}
+                  </motion.button>
+                </div>
+              </motion.div>
+            ))}
+          </motion.div>
+        </AnimatePresence>
+      </div>
+
+      {/* Info Banner */}
+      <div className="mx-4 mt-6 bg-blue-100 rounded-xl p-4 border border-blue-200">
+        <div className="flex items-start gap-3">
+          <span className="text-2xl">ℹ️</span>
+          <div>
+            <h4 className="font-bold text-blue-800">About Telegram Stars</h4>
+            <p className="text-sm text-blue-600 mt-1">
+              Stars are Telegram's digital currency. You can buy Stars in the Telegram app 
+              and use them to make purchases in bots and mini apps.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Premium Benefits */}
+      {activeTab === 'premium' && (
+        <div className="mx-4 mt-4 bg-gradient-to-r from-purple-100 to-pink-100 rounded-xl p-4">
+          <h4 className="font-bold text-purple-800 mb-3">👑 Premium Benefits</h4>
+          <ul className="space-y-2 text-sm">
+            <li className="flex items-center gap-2 text-purple-700">
+              <span>✅</span> No advertisements
+            </li>
+            <li className="flex items-center gap-2 text-purple-700">
+              <span>✅</span> 1.5x earnings multiplier
+            </li>
+            <li className="flex items-center gap-2 text-purple-700">
+              <span>✅</span> Exclusive 👑 badge
+            </li>
+            <li className="flex items-center gap-2 text-purple-700">
+              <span>✅</span> Priority support
+            </li>
+            <li className="flex items-center gap-2 text-purple-700">
+              <span>✅</span> Early access to features
+            </li>
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}

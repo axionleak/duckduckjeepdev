@@ -11,6 +11,7 @@ import referralRoutes from './routes/referrals.js';
 import taskRoutes from './routes/tasks.js';
 import airdropRoutes from './routes/airdrop.js';
 import squadRoutes from './routes/squads.js';
+import paymentRoutes from './routes/payments.js';
 
 dotenv.config();
 
@@ -38,6 +39,7 @@ app.use('/api/referrals', referralRoutes);
 app.use('/api/tasks', taskRoutes);
 app.use('/api/airdrop', airdropRoutes);
 app.use('/api/squads', squadRoutes);
+app.use('/api/payments', paymentRoutes);
 
 // Error handling
 app.use((err: Error, req: express.Request, res: express.Response, next: express.NextFunction) => {
