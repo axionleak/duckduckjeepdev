@@ -1,6 +1,7 @@
 // Duck Duck Jeep - Telegram Bot Handler for Stars Payments
 
 import { Bot, webhookCallback, InlineKeyboard } from 'grammy';
+import { addCoins, activateBoost, activatePremium, getOrCreatePlayer } from '../store/playerStore.js';
 
 // Shop items configuration (keep in sync with payments.ts)
 const SHOP_ITEMS = {
@@ -80,13 +81,43 @@ if (bot) {
   // /balance command
   bot.command('balance', async (ctx) => {
     const userId = ctx.from?.id;
-    // In production, fetch from database
+    if (!userId) {
+      await ctx.reply('Unable to get your user ID');
+      return;
+    }
+
+    const player = getOrCreatePlayer(userId, ctx.from?.username);
+    
+    // Check for expired boosts/premium
+    const now = Date.now();
+    let boostStatus = 'None active';
+    let premiumStatus = 'Not active';
+
+    if (player.boost.active && player.boost.expiresAt) {
+      if (now < player.boost.expiresAt) {
+        const minsLeft = Math.ceil((player.boost.expiresAt - now) / 60000);
+        boostStatus = `${player.boost.multiplier}x (${minsLeft} min left)`;
+      }
+    }
+
+    if (player.premium.active) {
+      if (player.premium.isLifetime) {
+        premiumStatus = '👑 LIFETIME';
+      } else if (player.premium.expiresAt && now < player.premium.expiresAt) {
+        const daysLeft = Math.ceil((player.premium.expiresAt - now) / (24 * 60 * 60 * 1000));
+        premiumStatus = `Active (${daysLeft} days left)`;
+      }
+    }
+
     await ctx.reply(
-      `💰 Your Balance:\n\n` +
-      `🪙 Coins: 0\n` +
-      `⚡ Boost: None active\n` +
-      `⭐ Premium: Not active\n\n` +
-      `Use /shop to purchase items!`
+      `💰 **Your Balance**\n\n` +
+      `🪙 Coins: **${player.quackBalance.toLocaleString()}**\n` +
+      `⚡ Boost: ${boostStatus}\n` +
+      `⭐ Premium: ${premiumStatus}\n` +
+      `📊 Total Earned: ${player.totalEarned.toLocaleString()}\n` +
+      `💫 Stars Spent: ${player.totalSpentStars}\n\n` +
+      `Use /shop to purchase more!`,
+      { parse_mode: 'Markdown' }
     );
   });
 
@@ -206,39 +237,22 @@ if (bot) {
     }
 
     try {
-      // Create invoice link for Telegram Stars
-      const invoiceLink = await ctx.api.createInvoiceLink(
-        item.name,                    // title
-        item.description,             // description
-        JSON.stringify({              // payload (we'll receive this on successful payment)
+      // Send invoice directly using sendInvoice with object params
+      await ctx.api.sendInvoice(ctx.chat!.id, item.name, item.description, 
+        JSON.stringify({
           itemId,
           userId: ctx.from.id,
           timestamp: Date.now(),
         }),
-        '',                           // provider_token (empty for Stars)
-        'XTR',                        // currency (XTR = Telegram Stars)
-        [{ label: item.name, amount: item.stars }], // prices
+        'XTR', // currency (Stars)
+        [{ label: item.name, amount: item.stars }] // prices
       );
 
-      // Send the invoice link as a button
-      const keyboard = new InlineKeyboard()
-        .url(`Pay ${item.stars}⭐ for ${item.name}`, invoiceLink)
-        .row()
-        .text('◀️ Back to Shop', 'shop_main');
-
-      await ctx.editMessageText(
-        `🛒 **Purchase ${item.name}**\n\n` +
-        `${item.description}\n\n` +
-        `💰 Price: ${item.stars} Telegram Stars ⭐\n\n` +
-        `Click the button below to complete your purchase:`,
-        { parse_mode: 'Markdown', reply_markup: keyboard }
-      );
-
-      await ctx.answerCallbackQuery();
+      await ctx.answerCallbackQuery({ text: `Invoice for ${item.name} sent!` });
     } catch (error) {
       console.error('Error creating invoice:', error);
       await ctx.answerCallbackQuery({ 
-        text: 'Failed to create invoice. Make sure Stars payments are enabled.', 
+        text: 'Failed to create invoice. Please try again.', 
         show_alert: true 
       });
     }
@@ -267,31 +281,39 @@ if (bot) {
       const payload = JSON.parse(payment.invoice_payload);
       const itemId = payload.itemId;
       const item = SHOP_ITEMS[itemId as keyof typeof SHOP_ITEMS];
+      const telegramId = ctx.from.id;
+      const paymentId = payment.telegram_payment_charge_id;
 
       if (!item) {
         await ctx.reply('⚠️ Error processing purchase. Please contact support.');
         return;
       }
 
-      // Credit the user's account
-      // In production, update database here
-      console.log(`💰 User ${ctx.from.id} purchased ${itemId} for ${payment.total_amount} stars`);
+      console.log(`💰 User ${telegramId} purchased ${itemId} for ${payment.total_amount} stars`);
 
-      // Send confirmation
+      // Credit the user's account based on purchase type
       let confirmationMessage = '';
 
       if (itemId.startsWith('coins_')) {
+        // Add coins to player account
+        const player = addCoins(telegramId, item.value, item.stars, paymentId);
         confirmationMessage = 
           `✅ **Purchase Successful!**\n\n` +
           `🪙 You received **${item.value.toLocaleString()} coins**!\n\n` +
+          `💰 New Balance: **${player?.quackBalance.toLocaleString() || item.value.toLocaleString()}** coins\n\n` +
           `Thank you for your purchase! 🦆`;
       } else if (itemId.startsWith('boost_')) {
+        // Activate boost
+        const durationMs = itemId.includes('30m') ? 30 * 60 * 1000 : 60 * 60 * 1000;
         const duration = itemId.includes('30m') ? '30 minutes' : '1 hour';
+        activateBoost(telegramId, item.value, durationMs, item.stars, paymentId);
         confirmationMessage = 
           `✅ **Purchase Successful!**\n\n` +
           `⚡ **${item.value}x Boost** activated for ${duration}!\n\n` +
           `Your earnings are now multiplied! 🚀`;
       } else if (itemId.startsWith('premium_')) {
+        // Activate premium
+        activatePremium(telegramId, item.value, item.stars, paymentId);
         const duration = itemId.includes('lifetime') ? 'LIFETIME' : `${item.value} days`;
         confirmationMessage = 
           `✅ **Purchase Successful!**\n\n` +

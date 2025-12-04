@@ -1,0 +1,63 @@
+"use strict";
+// Duck Duck Jeep - Backend Server Entry Point
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+const express_1 = __importDefault(require("express"));
+const cors_1 = __importDefault(require("cors"));
+const helmet_1 = __importDefault(require("helmet"));
+const dotenv_1 = __importDefault(require("dotenv"));
+const players_js_1 = __importDefault(require("./routes/players.js"));
+const game_js_1 = __importDefault(require("./routes/game.js"));
+const leaderboard_js_1 = __importDefault(require("./routes/leaderboard.js"));
+const referrals_js_1 = __importDefault(require("./routes/referrals.js"));
+const tasks_js_1 = __importDefault(require("./routes/tasks.js"));
+const airdrop_js_1 = __importDefault(require("./routes/airdrop.js"));
+const squads_js_1 = __importDefault(require("./routes/squads.js"));
+const payments_js_1 = __importDefault(require("./routes/payments.js"));
+const index_js_1 = require("./bot/index.js");
+dotenv_1.default.config();
+const app = (0, express_1.default)();
+const PORT = process.env.PORT || 3001;
+// Middleware
+app.use((0, helmet_1.default)());
+app.use((0, cors_1.default)({
+    origin: process.env.CORS_ORIGIN || 'http://localhost:5173',
+    credentials: true,
+}));
+app.use(express_1.default.json());
+// Health check
+app.get('/health', (req, res) => {
+    res.json({ status: 'ok', timestamp: new Date().toISOString() });
+});
+// API Routes
+app.use('/api/players', players_js_1.default);
+app.use('/api/game', game_js_1.default);
+app.use('/api/leaderboard', leaderboard_js_1.default);
+app.use('/api/referrals', referrals_js_1.default);
+app.use('/api/tasks', tasks_js_1.default);
+app.use('/api/airdrop', airdrop_js_1.default);
+app.use('/api/squads', squads_js_1.default);
+app.use('/api/payments', payments_js_1.default);
+// Telegram Bot Webhook (for production)
+if (index_js_1.botWebhook) {
+    app.use('/bot/webhook', index_js_1.botWebhook);
+    console.log('🤖 Bot webhook endpoint: /bot/webhook');
+}
+// Error handling
+app.use((err, req, res, next) => {
+    console.error(err.stack);
+    res.status(500).json({ error: 'Something went wrong!' });
+});
+// Start server
+app.listen(PORT, () => {
+    console.log(`🦆 Duck Duck Jeep API running on port ${PORT}`);
+    console.log(`📍 Environment: ${process.env.NODE_ENV || 'development'}`);
+    // Start bot polling in development (use webhook in production)
+    if (process.env.NODE_ENV !== 'production' && index_js_1.bot) {
+        (0, index_js_1.startPolling)().catch(console.error);
+    }
+});
+exports.default = app;
+//# sourceMappingURL=index.js.map
