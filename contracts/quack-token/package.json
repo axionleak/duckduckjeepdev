@@ -1,0 +1,20 @@
+{
+  "name": "quack-token",
+  "version": "1.0.0",
+  "description": "$QUACK Token - Duck Duck Jeep Jetton on TON",
+  "scripts": {
+    "build": "npx blueprint build",
+    "deploy": "npx blueprint run deploy",
+    "test": "npx blueprint test"
+  },
+  "dependencies": {
+    "@ton/blueprint": "^0.22.0",
+    "@ton/core": "^0.62.0",
+    "@ton/crypto": "^3.3.0",
+    "@ton/sandbox": "^0.20.0",
+    "@ton/ton": "^15.1.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2"
+  }
+}
