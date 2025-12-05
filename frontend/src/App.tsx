@@ -9,6 +9,7 @@ import { Header } from './components/Header';
 import { BottomNav } from './components/BottomNav';
 import { TapArea } from './components/TapArea';
 import { TelegramDuck } from './components/TelegramDuck';
+import { LandingPage } from './components/LandingPage';
 import './App.css';
 
 // Lazy load screens for code splitting
@@ -40,6 +41,7 @@ const MANIFEST_URL = 'https://duckduckjeep.game/tonconnect-manifest.json';
 
 function App() {
   const [activeTab, setActiveTab] = useState('home');
+  const [isTelegramApp, setIsTelegramApp] = useState<boolean | null>(null);
   const { player, isInitialized, initializeGame, regenerateEnergy } = useGameStore();
 
   // Initialize game on mount
@@ -59,24 +61,31 @@ function App() {
       // Expand the app to full height
       tg.expand();
       tg.ready();
+      
+      setIsTelegramApp(true);
+      initializeGame(Number(telegramId), username);
     } else {
-      // Development fallback
-      telegramId = 7306041271; // Your real Telegram ID for testing
-      username = 'DevPlayer';
-      console.log('🦆 Dev mode - using test user');
+      // Not in Telegram - show landing page
+      console.log('🦆 Not in Telegram - showing landing page');
+      setIsTelegramApp(false);
     }
-    
-    initializeGame(Number(telegramId), username);
   }, [initializeGame]);
 
   // Energy regeneration timer
   useEffect(() => {
+    if (!isTelegramApp) return;
+    
     const interval = setInterval(() => {
       regenerateEnergy();
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [regenerateEnergy]);
+  }, [regenerateEnergy, isTelegramApp]);
+
+  // Show landing page if not in Telegram
+  if (isTelegramApp === false) {
+    return <LandingPage />;
+  }
 
   // Show loading screen while initializing
   if (!isInitialized || !player) {
