@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
-  Users, Trophy, Crown, Search, Star, LogOut, Loader2, Globe, Lock
+  Users, Trophy, Crown, Search, Star, LogOut, Loader2, Globe, Lock, RefreshCw
 } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import { squadsApi } from '../api/client';
@@ -83,19 +83,28 @@ export function SquadScreen() {
   }, []);
 
   const fetchData = async () => {
-    if (!player) return;
+    if (!player) {
+      console.log('🦆 SquadScreen: No player, skipping fetch');
+      return;
+    }
     setLoading(true);
+    console.log('🦆 SquadScreen: Fetching data for player', player.telegramId);
+    
     try {
       // Fetch user's squads (owned + joined)
       const mySquadRes = await squadsApi.getUserSquad(String(player.telegramId));
+      console.log('🦆 SquadScreen: getUserSquad response:', mySquadRes);
+      
       if (mySquadRes.data?.success) {
         // Set owned squad
         if (mySquadRes.data.ownedSquad) {
+          console.log('🦆 SquadScreen: Setting owned squad:', mySquadRes.data.ownedSquad);
           setOwnedSquad(mySquadRes.data.ownedSquad);
           setHasCreatedSquad(true);
           
           // Fetch owned squad members
           const detailRes = await squadsApi.get(mySquadRes.data.ownedSquad.id);
+          console.log('🦆 SquadScreen: Owned squad details:', detailRes);
           if (detailRes.data?.success) {
             setOwnedSquadMembers(detailRes.data.members || []);
           }
@@ -104,38 +113,39 @@ export function SquadScreen() {
           setHasCreatedSquad(false);
         }
         
-        // Set joined squad (if different from owned, or same)
+        // Set joined squad
         if (mySquadRes.data.joinedSquad) {
+          console.log('🦆 SquadScreen: Setting joined squad:', mySquadRes.data.joinedSquad);
           setJoinedSquad(mySquadRes.data.joinedSquad);
           
-          // Fetch joined squad members if different from owned
-          if (!mySquadRes.data.ownedSquad || mySquadRes.data.joinedSquad.id !== mySquadRes.data.ownedSquad.id) {
-            const detailRes = await squadsApi.get(mySquadRes.data.joinedSquad.id);
-            if (detailRes.data?.success) {
-              setJoinedSquadMembers(detailRes.data.members || []);
-            }
-          } else {
-            // Same squad, reuse members
-            setJoinedSquadMembers(ownedSquadMembers);
+          // Fetch joined squad members
+          const detailRes = await squadsApi.get(mySquadRes.data.joinedSquad.id);
+          console.log('🦆 SquadScreen: Joined squad details:', detailRes);
+          if (detailRes.data?.success) {
+            setJoinedSquadMembers(detailRes.data.members || []);
           }
         } else {
           setJoinedSquad(null);
+          setJoinedSquadMembers([]);
         }
+      } else {
+        console.log('🦆 SquadScreen: getUserSquad failed or no data');
       }
       
       // Fetch public squads
       const publicRes = await squadsApi.list(20, 0);
+      console.log('🦆 SquadScreen: Public squads response:', publicRes);
       if (publicRes.data?.success) {
-        setPublicSquads(publicRes.data.squads);
+        setPublicSquads(publicRes.data.squads || []);
       }
       
       // Fetch leaderboard
       const lbRes = await squadsApi.leaderboard();
       if (lbRes.data?.success) {
-        setLeaderboard(lbRes.data.leaderboard);
+        setLeaderboard(lbRes.data.leaderboard || []);
       }
     } catch (error) {
-      console.error('Failed to fetch squad data:', error);
+      console.error('🦆 SquadScreen: Failed to fetch squad data:', error);
     } finally {
       setLoading(false);
     }
@@ -234,10 +244,19 @@ export function SquadScreen() {
     <div className="flex-1 pb-24 overflow-hidden flex flex-col">
       {/* Header */}
       <div className="bg-gradient-to-b from-blue-900/50 to-transparent p-4 pt-6">
-        <h1 className="text-2xl font-bold text-white flex items-center gap-2 mb-4">
-          <Users className="w-7 h-7 text-blue-400" />
-          Squads
-        </h1>
+        <div className="flex items-center justify-between mb-4">
+          <h1 className="text-2xl font-bold text-white flex items-center gap-2">
+            <Users className="w-7 h-7 text-blue-400" />
+            Squads
+          </h1>
+          <motion.button
+            whileTap={{ scale: 0.95 }}
+            onClick={() => fetchData()}
+            className="p-2 bg-gray-800/50 rounded-lg"
+          >
+            <RefreshCw className="w-5 h-5 text-gray-400" />
+          </motion.button>
+        </div>
         
         {/* Tabs */}
         <div className="flex gap-2 bg-gray-800/50 p-1 rounded-xl">
