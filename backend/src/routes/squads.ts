@@ -125,6 +125,19 @@ router.post('/', async (req: Request, res: Response) => {
     
     await client.query('BEGIN');
     
+    // Check if user has already created a squad (limit 1 per user)
+    const existingOwned = await client.query(
+      'SELECT id, name FROM squads WHERE leader_id = $1',
+      [telegramId]
+    );
+    
+    if (existingOwned.rows.length > 0) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ 
+        error: `You already created a squad: "${existingOwned.rows[0].name}". Each user can only create one squad.`
+      });
+    }
+    
     // Check if user already in a squad
     const existingMember = await client.query(
       'SELECT squad_id FROM squad_members WHERE telegram_id = $1',
@@ -133,7 +146,7 @@ router.post('/', async (req: Request, res: Response) => {
     
     if (existingMember.rows.length > 0) {
       await client.query('ROLLBACK');
-      return res.status(400).json({ error: 'You are already in a squad' });
+      return res.status(400).json({ error: 'You must leave your current squad before creating a new one' });
     }
     
     // Check if tag is taken
@@ -403,27 +416,52 @@ router.post('/:squadId/invite', async (req: Request, res: Response) => {
   }
 });
 
-// GET /api/squads/user/:telegramId - Get user's squad
+// GET /api/squads/user/:telegramId - Get user's squads (owned + joined)
 router.get('/user/:telegramId', async (req: Request, res: Response) => {
   try {
     const { telegramId } = req.params;
     
+    // Get squad the user CREATED (is the leader of)
+    const ownedResult = await query(`
+      SELECT s.*, 
+             (SELECT COUNT(*) FROM squad_members WHERE squad_id = s.id) as current_members
+      FROM squads s
+      WHERE s.leader_id = $1
+    `, [telegramId]);
+    
+    // Get squad the user is a MEMBER of (could be their own or another)
     const memberResult = await query(`
-      SELECT sm.*, s.name, s.tag, s.logo, s.member_count, s.total_quack, s.weekly_quack
+      SELECT sm.*, s.name, s.tag, s.logo, s.member_count, s.total_quack, s.weekly_quack, s.leader_id, s.is_public
       FROM squad_members sm
       JOIN squads s ON s.id = sm.squad_id
       WHERE sm.telegram_id = $1
     `, [telegramId]);
     
-    if (memberResult.rows.length === 0) {
-      return res.json({ success: true, squad: null });
+    let ownedSquad = null;
+    let joinedSquad = null;
+    
+    // Format owned squad
+    if (ownedResult.rows.length > 0) {
+      const o = ownedResult.rows[0];
+      ownedSquad = {
+        id: o.id,
+        name: o.name,
+        tag: o.tag,
+        logo: o.logo,
+        description: o.description,
+        memberCount: parseInt(o.current_members) || o.member_count,
+        totalQuack: parseInt(o.total_quack) || 0,
+        weeklyQuack: parseInt(o.weekly_quack) || 0,
+        isPublic: o.is_public,
+        createdAt: parseInt(o.created_at),
+        isOwner: true,
+      };
     }
     
-    const m = memberResult.rows[0];
-    
-    res.json({
-      success: true,
-      squad: {
+    // Format joined squad (only if different from owned)
+    if (memberResult.rows.length > 0) {
+      const m = memberResult.rows[0];
+      joinedSquad = {
         id: m.squad_id,
         name: m.name,
         tag: m.tag,
@@ -433,7 +471,18 @@ router.get('/user/:telegramId', async (req: Request, res: Response) => {
         weeklyQuack: parseInt(m.weekly_quack) || 0,
         myRole: m.role,
         myContribution: parseInt(m.contribution) || 0,
-      },
+        leaderId: m.leader_id,
+        isOwner: m.leader_id === telegramId,
+      };
+    }
+    
+    // For backwards compatibility, also return 'squad' as the joined squad
+    res.json({
+      success: true,
+      squad: joinedSquad, // backwards compat
+      ownedSquad,  // squad user created
+      joinedSquad, // squad user is currently in
+      hasCreatedSquad: ownedSquad !== null,
     });
   } catch (error) {
     console.error('Get user squad error:', error);
