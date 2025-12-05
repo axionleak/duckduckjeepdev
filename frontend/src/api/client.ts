@@ -251,6 +251,9 @@ export const squadsApi = {
     return apiCall<{
       success: boolean;
       squad: any | null;
+      ownedSquad: any | null;
+      joinedSquad: any | null;
+      hasCreatedSquad: boolean;
     }>(`/squads/user/${telegramId}`);
   },
 
