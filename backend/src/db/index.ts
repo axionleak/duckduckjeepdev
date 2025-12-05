@@ -225,7 +225,34 @@ export async function initDatabase(): Promise<void> {
       );
     `);
 
-    // Create spin_history table for lucky wheel
+    // Create lottery_rounds table for group lottery
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS lottery_rounds (
+        id SERIAL PRIMARY KEY,
+        total_entries INT DEFAULT 0,
+        pool_amount BIGINT DEFAULT 0,
+        status VARCHAR(20) DEFAULT 'active',
+        winner_telegram_id VARCHAR(50),
+        winner_amount BIGINT DEFAULT 0,
+        house_amount BIGINT DEFAULT 0,
+        created_at BIGINT NOT NULL,
+        completed_at BIGINT
+      );
+    `);
+
+    // Create lottery_entries table
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS lottery_entries (
+        id SERIAL PRIMARY KEY,
+        round_id INT NOT NULL REFERENCES lottery_rounds(id),
+        telegram_id VARCHAR(50) NOT NULL,
+        entry_count INT DEFAULT 1,
+        created_at BIGINT NOT NULL,
+        UNIQUE(round_id, telegram_id)
+      );
+    `);
+
+    // Create spin_history table for lucky wheel (legacy, kept for history)
     await client.query(`
       CREATE TABLE IF NOT EXISTS spin_history (
         id SERIAL PRIMARY KEY,

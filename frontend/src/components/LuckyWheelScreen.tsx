@@ -1,329 +1,459 @@
-// Duck Duck Jeep - Lucky Wheel Component
+// Duck Duck Jeep - Lucky Wheel / Group Lottery Screen
+// 50 players buy in, random winner gets 70% of pool
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useGameStore } from '../store/gameStore';
+import { Users, Trophy, Ticket, Gift, Loader2, Crown, TrendingUp, History } from 'lucide-react';
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://duckduckjeep-api-8e2278289f0b.herokuapp.com';
 
-interface WheelSegment {
+interface LotteryRound {
   id: number;
-  label: string;
-  color: string;
-  type: string;
+  totalEntries: number;
+  poolAmount: number;
+  potentialWinnings: number;
+  entriesNeeded: number;
+  isReady: boolean;
+  minPlayers: number;
+  spinCost: number;
+  winnerPercentage: number;
 }
 
-interface SpinResult {
-  segment: {
-    id: number;
-    label: string;
-    color: string;
-    type: string;
-    reward: number;
+interface Participant {
+  telegramId: string;
+  username: string;
+  entries: number;
+}
+
+interface DrawResult {
+  winner: {
+    telegramId: string;
+    username: string;
+    amount: number;
   };
-  rewardDescription: string;
-  isJackpot: boolean;
+  round: {
+    poolAmount: number;
+    winnerAmount: number;
+  };
+}
+
+interface HistoryEntry {
+  roundId: number;
+  poolAmount: number;
+  winnerAmount: number;
+  completedAt: number;
+  isWinner: boolean;
 }
 
 export function LuckyWheelScreen() {
-  const [segments, setSegments] = useState<WheelSegment[]>([]);
-  const [spinning, setSpinning] = useState(false);
-  const [rotation, setRotation] = useState(0);
-  const [result, setResult] = useState<SpinResult | null>(null);
-  const [canFreeSpin, setCanFreeSpin] = useState(false);
-  const [timeUntilFreeSpin, setTimeUntilFreeSpin] = useState(0);
-  const [extraSpins, setExtraSpins] = useState(0);
-  const [totalSpins, setTotalSpins] = useState(0);
   const [loading, setLoading] = useState(true);
-  const wheelRef = useRef<HTMLDivElement>(null);
+  const [entering, setEntering] = useState(false);
+  const [round, setRound] = useState<LotteryRound | null>(null);
+  const [playerEntries, setPlayerEntries] = useState(0);
+  const [winChance, setWinChance] = useState('0');
+  const [participants, setParticipants] = useState<Participant[]>([]);
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [stats, setStats] = useState({ totalWins: 0, totalWon: 0 });
+  const [showHistory, setShowHistory] = useState(false);
+  const [drawResult, setDrawResult] = useState<DrawResult | null>(null);
+  const [entriesToBuy, setEntriesToBuy] = useState(1);
   
   const { player, addQuack } = useGameStore();
 
   useEffect(() => {
     if (player?.telegramId) {
-      fetchWheelStatus();
+      fetchStatus();
+      const interval = setInterval(fetchStatus, 5000); // Poll every 5 seconds
+      return () => clearInterval(interval);
     }
   }, [player?.telegramId]);
 
-  // Countdown timer
-  useEffect(() => {
-    if (timeUntilFreeSpin > 0) {
-      const timer = setInterval(() => {
-        setTimeUntilFreeSpin(prev => {
-          if (prev <= 1000) {
-            setCanFreeSpin(true);
-            return 0;
-          }
-          return prev - 1000;
-        });
-      }, 1000);
-      return () => clearInterval(timer);
-    }
-  }, [timeUntilFreeSpin]);
-
-  const fetchWheelStatus = async () => {
+  const fetchStatus = async () => {
     try {
       const response = await fetch(`${API_URL}/api/lucky-wheel/status/${player?.telegramId}`);
       const data = await response.json();
+      
       if (data.success) {
-        setSegments(data.segments);
-        setCanFreeSpin(data.canFreeSpin);
-        setTimeUntilFreeSpin(data.timeUntilFreeSpin);
-        setExtraSpins(data.extraSpins);
-        setTotalSpins(data.totalSpins);
+        setRound(data.round);
+        setPlayerEntries(data.player.entryCount);
+        setWinChance(data.player.winChance);
+        setParticipants(data.participants);
+        setHistory(data.history);
+        setStats(data.stats);
       }
     } catch (error) {
-      console.error('Failed to fetch wheel status:', error);
+      console.error('Failed to fetch lottery status:', error);
     } finally {
       setLoading(false);
     }
   };
 
-  const spin = async (useExtra = false) => {
-    if (spinning || (!canFreeSpin && !useExtra)) return;
-    if (useExtra && extraSpins <= 0) return;
-
-    setSpinning(true);
-    setResult(null);
+  const enterLottery = async () => {
+    if (entering || !round) return;
     
-    // Haptic feedback
-    window.Telegram?.WebApp?.HapticFeedback?.impactOccurred('heavy');
+    setEntering(true);
+    window.Telegram?.WebApp?.HapticFeedback?.impactOccurred('medium');
 
     try {
-      const response = await fetch(`${API_URL}/api/lucky-wheel/spin`, {
+      const response = await fetch(`${API_URL}/api/lucky-wheel/enter`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           telegramId: String(player?.telegramId),
-          useExtra
-        })
+          entries: entriesToBuy,
+        }),
       });
 
       const data = await response.json();
       
       if (data.success) {
-        // Calculate rotation to land on the winning segment
-        const segmentAngle = 360 / segments.length;
-        const segmentIndex = segments.findIndex(s => s.id === data.segment.id);
-        const targetAngle = 360 - (segmentIndex * segmentAngle) - (segmentAngle / 2);
-        const spins = 5 + Math.random() * 3; // 5-8 full rotations
-        const finalRotation = rotation + (spins * 360) + targetAngle;
+        window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success');
         
-        setRotation(finalRotation);
-
-        // Show result after animation
-        setTimeout(() => {
-          setResult(data);
-          setSpinning(false);
+        // Update local state
+        setPlayerEntries(prev => prev + entriesToBuy);
+        setRound(data.round);
+        
+        // Check if draw happened
+        if (data.draw?.success) {
+          setDrawResult(data.draw);
           
-          // Update local state
-          if (data.segment.type === 'quack') {
-            addQuack(data.segment.reward);
-          }
-          
-          if (useExtra) {
-            setExtraSpins(prev => prev - 1);
-          } else {
-            setCanFreeSpin(false);
-            setTimeUntilFreeSpin(24 * 60 * 60 * 1000);
-          }
-          setTotalSpins(prev => prev + 1);
-
-          // Haptic for result
-          if (data.isJackpot) {
+          // If current user won, update their balance
+          if (data.draw.winner.telegramId === String(player?.telegramId)) {
+            addQuack(data.draw.winner.amount);
             window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success');
-          } else {
-            window.Telegram?.WebApp?.HapticFeedback?.impactOccurred('medium');
           }
-        }, 5000);
+        }
+        
+        // Refresh full status
+        fetchStatus();
+      } else {
+        window.Telegram?.WebApp?.showAlert?.(data.error || 'Failed to enter', () => {});
       }
     } catch (error) {
-      console.error('Spin failed:', error);
-      setSpinning(false);
+      console.error('Failed to enter lottery:', error);
+      window.Telegram?.WebApp?.showAlert?.('Network error', () => {});
+    } finally {
+      setEntering(false);
     }
-  };
-
-  const formatTime = (ms: number) => {
-    const hours = Math.floor(ms / (60 * 60 * 1000));
-    const minutes = Math.floor((ms % (60 * 60 * 1000)) / (60 * 1000));
-    const seconds = Math.floor((ms % (60 * 1000)) / 1000);
-    return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
   };
 
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-gradient-to-b from-purple-600 to-purple-900">
-        <div className="animate-spin text-6xl">🎰</div>
+        <Loader2 className="w-12 h-12 text-white animate-spin" />
       </div>
     );
   }
 
+  const progressPercent = round ? (round.totalEntries / round.minPlayers) * 100 : 0;
+
   return (
-    <div className="min-h-screen bg-gradient-to-b from-purple-600 to-purple-900 pb-24 overflow-hidden">
-      {/* Header */}
-      <div className="text-center p-4 text-white">
-        <h1 className="text-3xl font-bold">🎰 Lucky Wheel</h1>
-        <p className="text-purple-200">Spin to win amazing rewards!</p>
-        
-        <div className="flex justify-center gap-4 mt-3">
-          <div className="bg-white/20 rounded-full px-4 py-1">
-            <span className="text-sm">Total Spins: {totalSpins}</span>
-          </div>
-          <div className="bg-white/20 rounded-full px-4 py-1">
-            <span className="text-sm">🎟️ {extraSpins}</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Wheel Container */}
-      <div className="relative flex justify-center items-center my-8">
-        {/* Pointer */}
-        <div className="absolute top-0 z-20 text-4xl" style={{ transform: 'translateY(-10px)' }}>
-          🔻
-        </div>
-        
-        {/* Wheel */}
-        <motion.div
-          ref={wheelRef}
-          className="relative w-72 h-72 rounded-full border-8 border-yellow-400 shadow-2xl"
-          style={{
-            background: `conic-gradient(${segments.map((s, i) => 
-              `${s.color} ${(i / segments.length) * 100}% ${((i + 1) / segments.length) * 100}%`
-            ).join(', ')})`,
-            rotate: rotation
-          }}
-          animate={{ rotate: rotation }}
-          transition={{ duration: 5, ease: [0.17, 0.67, 0.12, 0.99] }}
-        >
-          {/* Segment Labels */}
-          {segments.map((segment, i) => {
-            const angle = (i / segments.length) * 360 + (180 / segments.length);
-            return (
-              <div
-                key={segment.id}
-                className="absolute w-full h-full flex items-center justify-center"
-                style={{ transform: `rotate(${angle}deg)` }}
-              >
-                <span 
-                  className="text-xs font-bold text-white drop-shadow-lg"
-                  style={{ 
-                    transform: `translateY(-100px) rotate(180deg)`,
-                    textShadow: '1px 1px 2px rgba(0,0,0,0.8)'
-                  }}
-                >
-                  {segment.label}
-                </span>
-              </div>
-            );
-          })}
-          
-          {/* Center */}
-          <div className="absolute inset-0 flex items-center justify-center">
-            <div className="w-16 h-16 rounded-full bg-yellow-400 border-4 border-yellow-600 flex items-center justify-center text-2xl shadow-lg">
-              🦆
-            </div>
-          </div>
-        </motion.div>
-      </div>
-
-      {/* Spin Buttons */}
-      <div className="px-4 space-y-3">
-        {/* Free Spin */}
-        <motion.button
-          whileTap={{ scale: 0.95 }}
-          onClick={() => spin(false)}
-          disabled={spinning || !canFreeSpin}
-          className={`w-full py-4 rounded-2xl font-bold text-xl shadow-lg ${
-            canFreeSpin && !spinning
-              ? 'bg-gradient-to-r from-yellow-400 to-orange-500 text-white'
-              : 'bg-gray-400 text-gray-600'
-          }`}
-        >
-          {spinning ? (
-            <span className="animate-pulse">Spinning...</span>
-          ) : canFreeSpin ? (
-            '🎰 FREE SPIN!'
-          ) : (
-            `⏰ ${formatTime(timeUntilFreeSpin)}`
-          )}
-        </motion.button>
-
-        {/* Extra Spin */}
-        {extraSpins > 0 && (
-          <motion.button
-            whileTap={{ scale: 0.95 }}
-            onClick={() => spin(true)}
-            disabled={spinning}
-            className="w-full py-3 rounded-2xl font-bold bg-gradient-to-r from-purple-500 to-pink-500 text-white shadow-lg"
-          >
-            🎟️ Use Extra Spin ({extraSpins} left)
-          </motion.button>
-        )}
-
-        {/* Buy Spins */}
-        <motion.button
-          whileTap={{ scale: 0.95 }}
-          className="w-full py-3 rounded-2xl font-bold bg-white/20 text-white border border-white/30"
-        >
-          ⭐ Buy Spins (5 Stars each)
-        </motion.button>
-      </div>
-
-      {/* Result Modal */}
+    <div className="min-h-screen bg-gradient-to-b from-purple-600 to-purple-900 pb-24 overflow-y-auto">
+      {/* Winner Announcement Modal */}
       <AnimatePresence>
-        {result && (
+        {drawResult && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4"
-            onClick={() => setResult(null)}
+            className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+            onClick={() => setDrawResult(null)}
           >
             <motion.div
               initial={{ scale: 0.5, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.5, opacity: 0 }}
-              className={`bg-white rounded-3xl p-8 text-center max-w-sm w-full ${
-                result.isJackpot ? 'ring-4 ring-yellow-400' : ''
-              }`}
+              className="bg-gradient-to-br from-yellow-500 to-orange-600 rounded-3xl p-8 max-w-sm w-full text-center"
               onClick={e => e.stopPropagation()}
             >
-              {result.isJackpot && (
-                <motion.div
-                  animate={{ scale: [1, 1.2, 1] }}
-                  transition={{ repeat: Infinity, duration: 0.5 }}
-                  className="text-6xl mb-4"
-                >
-                  🎉
-                </motion.div>
-              )}
+              <div className="text-6xl mb-4">🎉</div>
+              <h2 className="text-2xl font-bold text-white mb-2">WE HAVE A WINNER!</h2>
               
-              <div 
-                className="w-20 h-20 rounded-full mx-auto mb-4 flex items-center justify-center text-3xl"
-                style={{ backgroundColor: result.segment.color }}
-              >
-                {result.segment.label.split(' ')[0]}
+              <div className="bg-white/20 rounded-2xl p-4 mb-4">
+                <Crown className="w-12 h-12 text-yellow-300 mx-auto mb-2" />
+                <p className="text-white text-xl font-bold">{drawResult.winner.username}</p>
+                <p className="text-yellow-200 text-sm">
+                  {drawResult.winner.telegramId === String(player?.telegramId) ? "That's YOU! 🎊" : ''}
+                </p>
               </div>
               
-              <h2 className={`text-2xl font-bold mb-2 ${result.isJackpot ? 'text-yellow-500' : 'text-gray-800'}`}>
-                {result.isJackpot ? '🎉 JACKPOT! 🎉' : 'You Won!'}
-              </h2>
+              <div className="text-white mb-4">
+                <p className="text-sm opacity-80">Won</p>
+                <p className="text-3xl font-bold text-yellow-200">
+                  {drawResult.winner.amount.toLocaleString()} QUACK
+                </p>
+                <p className="text-sm opacity-60">
+                  from a pool of {drawResult.round.poolAmount.toLocaleString()}
+                </p>
+              </div>
               
-              <p className="text-xl text-gray-600 mb-6">
-                {result.rewardDescription}
-              </p>
-              
-              <motion.button
-                whileTap={{ scale: 0.95 }}
-                onClick={() => setResult(null)}
-                className="w-full py-3 rounded-xl bg-gradient-to-r from-purple-500 to-pink-500 text-white font-bold"
+              <button
+                onClick={() => setDrawResult(null)}
+                className="w-full py-3 bg-white/20 rounded-xl text-white font-bold hover:bg-white/30 transition-all"
               >
-                Awesome! 🦆
-              </motion.button>
+                New Round Started!
+              </button>
             </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Header */}
+      <div className="text-center p-6 text-white">
+        <div className="text-5xl mb-2">🎰</div>
+        <h1 className="text-3xl font-bold">Lucky Lottery</h1>
+        <p className="text-purple-200">50 players enter, 1 winner takes 70%!</p>
+      </div>
+
+      {/* Current Round Card */}
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="mx-4 bg-white/10 backdrop-blur-lg rounded-3xl p-6 border border-white/20 mb-4"
+      >
+        {/* Pool Amount */}
+        <div className="text-center mb-6">
+          <p className="text-purple-200 text-sm">Current Prize Pool</p>
+          <p className="text-4xl font-bold text-white">
+            {round?.poolAmount?.toLocaleString() || 0} <span className="text-yellow-400">QUACK</span>
+          </p>
+          <p className="text-green-400 text-sm mt-1">
+            Winner gets: {round?.potentialWinnings?.toLocaleString() || 0} QUACK (70%)
+          </p>
+        </div>
+
+        {/* Progress Bar */}
+        <div className="mb-6">
+          <div className="flex justify-between text-sm text-purple-200 mb-2">
+            <span className="flex items-center gap-1">
+              <Users className="w-4 h-4" />
+              {round?.totalEntries || 0} / {round?.minPlayers || 50} entries
+            </span>
+            <span>{round?.entriesNeeded || 50} more needed</span>
+          </div>
+          <div className="h-4 bg-white/20 rounded-full overflow-hidden">
+            <motion.div
+              initial={{ width: 0 }}
+              animate={{ width: `${Math.min(progressPercent, 100)}%` }}
+              transition={{ duration: 0.5 }}
+              className={`h-full rounded-full ${
+                progressPercent >= 100 
+                  ? 'bg-gradient-to-r from-green-400 to-green-500 animate-pulse' 
+                  : 'bg-gradient-to-r from-yellow-400 to-orange-500'
+              }`}
+            />
+          </div>
+          {round?.isReady && (
+            <p className="text-green-400 text-center mt-2 font-bold animate-pulse">
+              🎲 Drawing winner now...
+            </p>
+          )}
+        </div>
+
+        {/* Your Entries */}
+        {playerEntries > 0 && (
+          <div className="bg-white/10 rounded-xl p-4 mb-4">
+            <div className="flex justify-between items-center">
+              <div className="flex items-center gap-2">
+                <Ticket className="w-5 h-5 text-yellow-400" />
+                <span className="text-white">Your Entries</span>
+              </div>
+              <div className="text-right">
+                <span className="text-2xl font-bold text-yellow-400">{playerEntries}</span>
+                <p className="text-xs text-purple-200">{winChance}% win chance</p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Buy Entries */}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-white">Entries to buy:</span>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setEntriesToBuy(Math.max(1, entriesToBuy - 1))}
+                className="w-8 h-8 rounded-full bg-white/20 text-white font-bold"
+              >
+                -
+              </button>
+              <span className="text-2xl font-bold text-white w-8 text-center">{entriesToBuy}</span>
+              <button
+                onClick={() => setEntriesToBuy(Math.min(10, entriesToBuy + 1))}
+                className="w-8 h-8 rounded-full bg-white/20 text-white font-bold"
+              >
+                +
+              </button>
+            </div>
+          </div>
+          
+          <button
+            onClick={enterLottery}
+            disabled={entering || round?.isReady}
+            className={`w-full py-4 rounded-xl font-bold text-lg transition-all ${
+              entering || round?.isReady
+                ? 'bg-gray-500 text-gray-300 cursor-not-allowed'
+                : 'bg-gradient-to-r from-yellow-400 to-orange-500 text-gray-900 hover:scale-[1.02] active:scale-[0.98]'
+            }`}
+          >
+            {entering ? (
+              <span className="flex items-center justify-center gap-2">
+                <Loader2 className="w-5 h-5 animate-spin" />
+                Entering...
+              </span>
+            ) : round?.isReady ? (
+              'Drawing in progress...'
+            ) : (
+              <span className="flex items-center justify-center gap-2">
+                <Ticket className="w-5 h-5" />
+                Buy {entriesToBuy} {entriesToBuy === 1 ? 'Entry' : 'Entries'} • {(round?.spinCost || 10) * entriesToBuy} ⭐
+              </span>
+            )}
+          </button>
+          
+          <p className="text-center text-purple-200 text-xs">
+            Uses Telegram Stars • {round?.spinCost || 10} ⭐ per entry
+          </p>
+        </div>
+      </motion.div>
+
+      {/* Stats Card */}
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.1 }}
+        className="mx-4 bg-white/10 backdrop-blur-lg rounded-2xl p-4 mb-4"
+      >
+        <div className="flex items-center justify-around">
+          <div className="text-center">
+            <Trophy className="w-6 h-6 text-yellow-400 mx-auto mb-1" />
+            <p className="text-2xl font-bold text-white">{stats.totalWins}</p>
+            <p className="text-xs text-purple-200">Wins</p>
+          </div>
+          <div className="w-px h-12 bg-white/20" />
+          <div className="text-center">
+            <Gift className="w-6 h-6 text-green-400 mx-auto mb-1" />
+            <p className="text-2xl font-bold text-white">{stats.totalWon.toLocaleString()}</p>
+            <p className="text-xs text-purple-200">QUACK Won</p>
+          </div>
+        </div>
+      </motion.div>
+
+      {/* Participants */}
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.2 }}
+        className="mx-4 bg-white/10 backdrop-blur-lg rounded-2xl p-4 mb-4"
+      >
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-white font-bold flex items-center gap-2">
+            <Users className="w-5 h-5" />
+            Current Participants
+          </h3>
+          <span className="text-purple-200 text-sm">{participants.length} players</span>
+        </div>
+        
+        {participants.length === 0 ? (
+          <p className="text-purple-200 text-center py-4">Be the first to enter!</p>
+        ) : (
+          <div className="space-y-2 max-h-48 overflow-y-auto">
+            {participants.map((p, i) => (
+              <div 
+                key={p.telegramId}
+                className={`flex items-center justify-between p-2 rounded-lg ${
+                  p.telegramId === String(player?.telegramId) ? 'bg-yellow-500/20' : 'bg-white/5'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <span className="text-purple-200 text-sm w-6">#{i + 1}</span>
+                  <span className="text-white">{p.username}</span>
+                  {p.telegramId === String(player?.telegramId) && (
+                    <span className="text-xs bg-yellow-500 text-gray-900 px-2 py-0.5 rounded-full">YOU</span>
+                  )}
+                </div>
+                <span className="text-yellow-400 font-bold">{p.entries}x</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </motion.div>
+
+      {/* History Toggle */}
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.3 }}
+        className="mx-4"
+      >
+        <button
+          onClick={() => setShowHistory(!showHistory)}
+          className="w-full bg-white/10 backdrop-blur-lg rounded-2xl p-4 flex items-center justify-between"
+        >
+          <span className="text-white font-bold flex items-center gap-2">
+            <History className="w-5 h-5" />
+            Your Lottery History
+          </span>
+          <TrendingUp className={`w-5 h-5 text-purple-200 transition-transform ${showHistory ? 'rotate-180' : ''}`} />
+        </button>
+        
+        <AnimatePresence>
+          {showHistory && history.length > 0 && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              className="overflow-hidden"
+            >
+              <div className="bg-white/5 rounded-b-2xl p-4 space-y-2">
+                {history.map(h => (
+                  <div 
+                    key={h.roundId}
+                    className={`flex items-center justify-between p-3 rounded-lg ${
+                      h.isWinner ? 'bg-green-500/20 border border-green-500/30' : 'bg-white/5'
+                    }`}
+                  >
+                    <div>
+                      <p className="text-white text-sm">Round #{h.roundId}</p>
+                      <p className="text-purple-200 text-xs">
+                        {new Date(h.completedAt).toLocaleDateString()}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      {h.isWinner ? (
+                        <>
+                          <p className="text-green-400 font-bold">🏆 WON!</p>
+                          <p className="text-yellow-400 text-sm">+{h.winnerAmount.toLocaleString()}</p>
+                        </>
+                      ) : (
+                        <p className="text-gray-400 text-sm">Not won</p>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </motion.div>
+
+      {/* How It Works */}
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.4 }}
+        className="mx-4 mt-4 bg-white/10 backdrop-blur-lg rounded-2xl p-4"
+      >
+        <h3 className="text-white font-bold mb-3">How It Works</h3>
+        <div className="space-y-2 text-sm text-purple-200">
+          <p>🎟️ Buy entries with Telegram Stars (10⭐ each)</p>
+          <p>👥 Wait for 50 total entries from all players</p>
+          <p>🎲 Random winner selected automatically</p>
+          <p>💰 Winner gets 70% of the prize pool</p>
+          <p>📈 More entries = higher chance to win!</p>
+        </div>
+      </motion.div>
     </div>
   );
 }
