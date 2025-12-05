@@ -326,7 +326,7 @@ export function SquadScreen() {
                     </div>
                     <div className="bg-gray-800/50 rounded-xl p-3 text-center">
                       <p className="text-xl font-bold text-green-400">{formatNumber(mySquad.weeklyQuack)}</p>
-                      <p className="text-xs text-gray-400">This Week</p>
+                      <p className="text-xs text-gray-400">This Season</p>
                     </div>
                     <div className="bg-gray-800/50 rounded-xl p-3 text-center">
                       <p className="text-xl font-bold text-purple-400">{formatNumber(mySquad.myContribution || 0)}</p>

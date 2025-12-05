@@ -200,11 +200,11 @@ class TelegramStarsService {
   async sendWinnerNotification(
     userId: number | string,
     amount: number,
-    source: 'lottery' | 'weekly_payout'
+    source: 'lottery' | 'instant_payout'
   ): Promise<boolean> {
     try {
       const emoji = source === 'lottery' ? '🎰' : '💰';
-      const sourceText = source === 'lottery' ? 'the Lottery' : 'Weekly Payouts';
+      const sourceText = source === 'lottery' ? 'the Lottery' : 'Instant TON Payout';
       
       const message = `
 ${emoji} *Congratulations!*

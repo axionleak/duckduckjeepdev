@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { TonConnectButton, useTonAddress, useTonWallet } from '@tonconnect/ui-react';
 import { useGameStore } from '../store/gameStore';
-import { transactionsApi, payoutsApi } from '../api/client';
+import { transactionsApi } from '../api/client';
 import { formatQUACK } from '../utils/ton';
 
 interface Transaction {
@@ -35,12 +35,10 @@ export function WalletScreen() {
   const [copied, setCopied] = useState(false);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
-  const [totalPayoutsReceived, setTotalPayoutsReceived] = useState(0);
 
   useEffect(() => {
     if (player?.telegramId) {
       fetchTransactions();
-      fetchPayoutInfo();
     }
   }, [player?.telegramId]);
 
@@ -54,17 +52,6 @@ export function WalletScreen() {
       console.error('Failed to fetch transactions:', error);
     } finally {
       setLoading(false);
-    }
-  };
-
-  const fetchPayoutInfo = async () => {
-    try {
-      const response = await payoutsApi.getEligibility(String(player?.telegramId));
-      if (response.data?.eligibility) {
-        setTotalPayoutsReceived(response.data.eligibility.totalPayoutsReceived || 0);
-      }
-    } catch (error) {
-      console.error('Failed to fetch payout info:', error);
     }
   };
 
@@ -178,11 +165,11 @@ export function WalletScreen() {
             className="bg-gradient-to-br from-yellow-500/20 to-orange-500/20 rounded-2xl p-4 border border-yellow-500/30"
           >
             <div className="flex items-center gap-2 mb-2">
-              <span className="text-2xl">⭐</span>
-              <span className="text-sm text-gray-400">Payouts</span>
+              <span className="text-2xl">📈</span>
+              <span className="text-sm text-gray-400">Earned</span>
             </div>
-            <p className="text-2xl font-bold text-white">{totalPayoutsReceived}</p>
-            <p className="text-xs text-gray-500 mt-1">Stars received</p>
+            <p className="text-2xl font-bold text-white">{formatQUACK(player?.totalEarned || 0)}</p>
+            <p className="text-xs text-gray-500 mt-1">Total $QUACK</p>
           </motion.div>
         </div>
 

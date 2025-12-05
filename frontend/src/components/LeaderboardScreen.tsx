@@ -175,7 +175,7 @@ export function LeaderboardScreen() {
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-2 text-gray-400">
               <Clock className="w-4 h-4" />
-              <span className="text-sm">Weekly reset in</span>
+              <span className="text-sm">Season ends in</span>
             </div>
             <Flame className="w-5 h-5 text-orange-400 animate-pulse" />
           </div>
@@ -193,7 +193,7 @@ export function LeaderboardScreen() {
         <div className="flex gap-2 bg-gray-800/50 p-1 rounded-xl">
           {[
             { id: 'global', label: 'Global', icon: <TrendingUp className="w-4 h-4" /> },
-            { id: 'weekly', label: 'Weekly', icon: <Trophy className="w-4 h-4" /> },
+            { id: 'weekly', label: 'Season', icon: <Trophy className="w-4 h-4" /> },
             { id: 'friends', label: 'Friends', icon: <Users className="w-4 h-4" /> },
           ].map((tab) => (
             <motion.button
@@ -225,7 +225,7 @@ export function LeaderboardScreen() {
             <div className="bg-gradient-to-br from-purple-600/20 to-pink-600/20 rounded-xl p-4 mb-4 border border-purple-500/30">
               <h3 className="font-bold text-white mb-3 flex items-center gap-2">
                 <Star className="w-5 h-5 text-yellow-400" />
-                Weekly Recognition
+                Top Players
               </h3>
               <div className="space-y-2">
                 {RECOGNITION_TIERS.map((tier) => (
@@ -240,7 +240,7 @@ export function LeaderboardScreen() {
                   </div>
                 ))}
               </div>
-              <p className="text-gray-400 text-xs mt-3 text-center">Compete for recognition! Payouts distributed from the payout pool.</p>
+              <p className="text-gray-400 text-xs mt-3 text-center">Compete for recognition! Win the Lottery for instant TON payouts.</p>
             </div>
           </motion.div>
         )}

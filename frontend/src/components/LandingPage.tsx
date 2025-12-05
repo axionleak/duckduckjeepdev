@@ -15,7 +15,7 @@ export function LandingPage() {
     { icon: <Zap className="w-6 h-6" />, title: 'Tap to Earn', desc: 'Tap the duck to earn QUACK coins' },
     { icon: <Users className="w-6 h-6" />, title: 'Join Squads', desc: 'Team up with friends for bonuses' },
     { icon: <Trophy className="w-6 h-6" />, title: 'Compete', desc: 'Climb the global leaderboard' },
-    { icon: <Coins className="w-6 h-6" />, title: 'Weekly Payouts', desc: 'Earn real rewards every Monday' },
+    { icon: <Coins className="w-6 h-6" />, title: 'Win TON', desc: 'Instant crypto payouts to winners' },
   ];
 
   return (
