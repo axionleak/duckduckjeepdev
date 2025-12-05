@@ -123,7 +123,7 @@ if (bot) {
 
   // /credit command - Admin only (credit coins for testing)
   bot.command('credit', async (ctx) => {
-    const ADMIN_IDS = ['7306041271']; // Your Telegram ID
+    const ADMIN_IDS = ['7306041271', '8491334918']; // Admin Telegram IDs
     const userId = ctx.from?.id;
     
     console.log('🔐 Credit command from user:', userId, 'Type:', typeof userId);
