@@ -215,7 +215,12 @@ router.get('/lobby/:entryFee', async (req: Request, res: Response) => {
 // ============================================
 router.get('/payment-address', async (req: Request, res: Response) => {
   try {
-    const address = process.env.TON_WALLET_ADDRESS;
+    // Try to get from env first, fallback to tonWallet service
+    let address = process.env.TON_WALLET_ADDRESS;
+    
+    if (!address) {
+      address = await tonWallet.getWalletAddress() || undefined;
+    }
     
     if (!address) {
       return res.status(500).json({ error: 'Payment address not configured' });
