@@ -261,14 +261,9 @@ router.post('/verify', async (req: Request, res: Response) => {
     const now = Date.now();
     const starsAmount = item.starsPrice;
     
-    // Revenue split percentages
-    const BUSINESS_SHARE = 0.50;  // 50%
-    const PAYOUT_POOL_SHARE = 0.30;  // 30%
-    const RESERVE_SHARE = 0.20;  // 20%
-    
-    const businessShare = Math.floor(starsAmount * BUSINESS_SHARE);
-    const payoutPoolShare = Math.floor(starsAmount * PAYOUT_POOL_SHARE);
-    const reserveShare = starsAmount - businessShare - payoutPoolShare; // Remainder to reserves
+    // Shop purchases: 100% goes to business (after Telegram's 30% cut)
+    // No player pool for shop items - payouts only for gambling/racing
+    const businessShare = starsAmount;
 
     // Get player ID
     const playerResult = await query(
@@ -287,21 +282,15 @@ router.post('/verify', async (req: Request, res: Response) => {
     
     const purchaseId = purchaseResult.rows[0].id;
 
-    // Record the revenue split
+    // Record the revenue split (shop = 100% business, no player pool)
     await query(
       `INSERT INTO revenue_splits (purchase_id, stars_total, business_share, payout_pool_share, reserve_share, created_at)
        VALUES ($1, $2, $3, $4, $5, $6)`,
-      [purchaseId, starsAmount, businessShare, payoutPoolShare, reserveShare, now]
+      [purchaseId, starsAmount, businessShare, 0, 0, now]
     );
 
-    // Add to payout pool
-    await query(
-      `UPDATE payout_pool 
-       SET balance_stars = balance_stars + $1,
-           total_contributed = total_contributed + $1
-       WHERE id = 1`,
-      [payoutPoolShare]
-    );
+    // No payout pool contribution from shop purchases
+    // Payouts only from lottery/racing entry fees
 
     // Update player's total spent
     await query(
@@ -361,9 +350,9 @@ router.post('/verify', async (req: Request, res: Response) => {
         break;
     }
 
-    // Log the purchase with revenue split
+    // Log the purchase
     console.log(`💫 Purchase: User ${telegramId} bought ${item.id} for ${starsAmount} stars`);
-    console.log(`   💰 Revenue Split: Business ${businessShare}⭐ | Pool ${payoutPoolShare}⭐ | Reserve ${reserveShare}⭐`);
+    console.log(`   💰 100% to Business (after Telegram's 30% cut)`);
 
     res.json({
       success: true,
@@ -375,9 +364,9 @@ router.post('/verify', async (req: Request, res: Response) => {
         purchasedAt: new Date(now).toISOString(),
       },
       revenueSplit: {
-        business: businessShare,
-        payoutPool: payoutPoolShare,
-        reserve: reserveShare,
+        telegram: '30%',
+        business: '70%',
+        note: 'Shop purchases go 100% to business. Player payouts only from lottery/racing.',
       },
       reward,
     });
