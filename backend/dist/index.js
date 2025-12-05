@@ -22,6 +22,10 @@ const racing_js_1 = __importDefault(require("./routes/racing.js"));
 const admin_js_1 = __importDefault(require("./routes/admin.js"));
 const boosts_js_1 = __importDefault(require("./routes/boosts.js"));
 const notifications_js_1 = __importDefault(require("./routes/notifications.js"));
+const luckyWheel_js_1 = __importDefault(require("./routes/luckyWheel.js"));
+const achievements_js_1 = __importDefault(require("./routes/achievements.js"));
+const mysteryBox_js_1 = __importDefault(require("./routes/mysteryBox.js"));
+const shareCards_js_1 = __importDefault(require("./routes/shareCards.js"));
 const index_js_1 = require("./bot/index.js");
 const index_js_2 = require("./db/index.js");
 dotenv_1.default.config();
@@ -57,6 +61,10 @@ app.use('/api/racing', racing_js_1.default);
 app.use('/api/admin', admin_js_1.default);
 app.use('/api/boosts', boosts_js_1.default);
 app.use('/api/notifications', notifications_js_1.default);
+app.use('/api/lucky-wheel', luckyWheel_js_1.default);
+app.use('/api/achievements', achievements_js_1.default);
+app.use('/api/mystery-box', mysteryBox_js_1.default);
+app.use('/api/share', shareCards_js_1.default);
 // Telegram Bot Webhook (for production)
 if (index_js_1.botWebhook) {
     app.use('/bot/webhook', index_js_1.botWebhook);

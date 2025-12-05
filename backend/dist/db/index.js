@@ -207,12 +207,69 @@ async function initDatabase() {
         sent_at BIGINT NOT NULL
       );
     `);
-        // Add auto_tap_expires_at column to players if it doesn't exist
+        // Create spin_history table for lucky wheel
+        await client.query(`
+      CREATE TABLE IF NOT EXISTS spin_history (
+        id SERIAL PRIMARY KEY,
+        telegram_id VARCHAR(50) NOT NULL,
+        segment_id INT NOT NULL,
+        reward_type VARCHAR(50) NOT NULL,
+        reward_amount BIGINT DEFAULT 0,
+        created_at BIGINT NOT NULL
+      );
+    `);
+        // Create achievements table
+        await client.query(`
+      CREATE TABLE IF NOT EXISTS achievements (
+        id SERIAL PRIMARY KEY,
+        telegram_id VARCHAR(50) NOT NULL,
+        achievement_id VARCHAR(50) NOT NULL,
+        unlocked_at BIGINT NOT NULL,
+        UNIQUE(telegram_id, achievement_id)
+      );
+    `);
+        // Create box_history table for mystery boxes
+        await client.query(`
+      CREATE TABLE IF NOT EXISTS box_history (
+        id SERIAL PRIMARY KEY,
+        telegram_id VARCHAR(50) NOT NULL,
+        box_type VARCHAR(50) NOT NULL,
+        reward_type VARCHAR(50) NOT NULL,
+        reward_value BIGINT DEFAULT 0,
+        created_at BIGINT NOT NULL
+      );
+    `);
+        // Create share_history table
+        await client.query(`
+      CREATE TABLE IF NOT EXISTS share_history (
+        id SERIAL PRIMARY KEY,
+        telegram_id VARCHAR(50) NOT NULL,
+        card_type VARCHAR(50) NOT NULL,
+        created_at BIGINT NOT NULL
+      );
+    `);
+        // Create share_conversions table
+        await client.query(`
+      CREATE TABLE IF NOT EXISTS share_conversions (
+        id SERIAL PRIMARY KEY,
+        referrer_id VARCHAR(50) NOT NULL,
+        new_user_id VARCHAR(50) NOT NULL,
+        source VARCHAR(50),
+        created_at BIGINT NOT NULL,
+        UNIQUE(referrer_id, new_user_id)
+      );
+    `);
+        // Add new columns to players if they don't exist
         await client.query(`
       DO $$ 
       BEGIN 
         BEGIN ALTER TABLE players ADD COLUMN auto_tap_expires_at BIGINT; EXCEPTION WHEN duplicate_column THEN NULL; END;
         BEGIN ALTER TABLE players ADD COLUMN notification_settings JSONB DEFAULT '{}'; EXCEPTION WHEN duplicate_column THEN NULL; END;
+        BEGIN ALTER TABLE players ADD COLUMN last_free_spin BIGINT; EXCEPTION WHEN duplicate_column THEN NULL; END;
+        BEGIN ALTER TABLE players ADD COLUMN extra_spins INT DEFAULT 0; EXCEPTION WHEN duplicate_column THEN NULL; END;
+        BEGIN ALTER TABLE players ADD COLUMN total_spins INT DEFAULT 0; EXCEPTION WHEN duplicate_column THEN NULL; END;
+        BEGIN ALTER TABLE players ADD COLUMN best_win BIGINT DEFAULT 0; EXCEPTION WHEN duplicate_column THEN NULL; END;
+        BEGIN ALTER TABLE players ADD COLUMN total_taps BIGINT DEFAULT 0; EXCEPTION WHEN duplicate_column THEN NULL; END;
       END $$;
     `);
         // Create indexes
@@ -224,6 +281,10 @@ async function initDatabase() {
         await client.query(`CREATE INDEX IF NOT EXISTS idx_race_results_telegram ON race_results(telegram_id);`);
         await client.query(`CREATE INDEX IF NOT EXISTS idx_race_results_race ON race_results(race_id);`);
         await client.query(`CREATE INDEX IF NOT EXISTS idx_notifications_log_telegram ON notifications_log(telegram_id);`);
+        await client.query(`CREATE INDEX IF NOT EXISTS idx_spin_history_telegram ON spin_history(telegram_id);`);
+        await client.query(`CREATE INDEX IF NOT EXISTS idx_achievements_telegram ON achievements(telegram_id);`);
+        await client.query(`CREATE INDEX IF NOT EXISTS idx_box_history_telegram ON box_history(telegram_id);`);
+        await client.query(`CREATE INDEX IF NOT EXISTS idx_share_history_telegram ON share_history(telegram_id);`);
         console.log('✅ Database tables initialized');
     }
     catch (error) {
