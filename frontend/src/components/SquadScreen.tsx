@@ -601,6 +601,12 @@ export function SquadScreen() {
                 placeholder="Search squads..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    // Clear search to show all squads, or keep current filter
+                  }
+                }}
                 className="w-full bg-gray-800 text-white pl-10 pr-4 py-3 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
