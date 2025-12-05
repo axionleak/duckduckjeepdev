@@ -19,8 +19,8 @@ export function RewardsScreen() {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleCollectPassive = () => {
-    const earned = collectPassiveIncome();
+  const handleCollectPassive = async () => {
+    const earned = await collectPassiveIncome();
     setPassiveCollected(earned);
     setTimeout(() => setPassiveCollected(0), 3000);
   };

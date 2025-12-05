@@ -39,6 +39,7 @@ export default function ShopScreen() {
     try {
       const response = await fetch(`${API_URL}/api/payments/shop`);
       const data = await response.json();
+      console.log('🛒 Shop data:', data);
       if (data.success) {
         setShop(data.shop);
       }
@@ -58,36 +59,49 @@ export default function ShopScreen() {
     window.Telegram?.WebApp?.HapticFeedback?.impactOccurred('medium');
 
     try {
-      // For Telegram Stars payments, we redirect to the bot
-      // The bot will send the invoice directly in chat
-      const tg = window.Telegram?.WebApp;
+      const tg = (window as any).Telegram?.WebApp;
       
       if (tg) {
-        // Show confirmation popup
-        tg.showPopup(
-          {
-            title: '⭐ Purchase with Stars',
-            message: `Buy ${item.name} for ${item.starsPrice} Stars?\n\n${item.description}\n\nYou'll be redirected to complete the payment.`,
-            buttons: [
-              { type: 'cancel' },
-              { type: 'default', text: `Pay ${item.starsPrice} ⭐`, id: 'pay' },
-            ],
-          },
-          async (buttonId: string) => {
-            if (buttonId === 'pay') {
-              // Close mini app and redirect to bot to complete payment
-              // The user can then use /shop command or click a button
-              tg.showAlert(
-                `To complete your purchase:\n\n1. Type /shop in the bot chat\n2. Select "${item.name}"\n3. Complete the Stars payment\n\nYour coins will be added automatically!`,
-                () => {
-                  // Optionally close the mini app
-                  // tg.close();
-                }
-              );
-            }
+        // Try to create an invoice via the backend
+        try {
+          const response = await fetch(`${API_URL}/api/payments/create-invoice`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              telegramId: String(player?.telegramId),
+              itemId: item.id,
+            }),
+          });
+          
+          const data = await response.json();
+          
+          if (data.success && data.invoiceUrl && tg.openInvoice) {
+            // Open the Telegram invoice
+            tg.openInvoice(data.invoiceUrl, (status: string) => {
+              if (status === 'paid') {
+                // Payment successful - verify and credit
+                verifyPayment(item, data.invoiceId);
+                tg.HapticFeedback?.notificationOccurred('success');
+              } else if (status === 'cancelled') {
+                console.log('Payment cancelled');
+              } else if (status === 'failed') {
+                tg.showAlert('Payment failed. Please try again.', () => {});
+              }
+              setPurchasing(null);
+            });
+          } else {
+            // Fallback to redirect
+            tg.showAlert(
+              `To purchase:\n\n1. Open @duck_duck_jeep_bot\n2. Use /shop command\n3. Select "${item.name}"\n\nYour items will be added automatically!`,
+              () => {}
+            );
             setPurchasing(null);
           }
-        );
+        } catch (error) {
+          console.error('Invoice creation error:', error);
+          tg.showAlert('Payment system temporarily unavailable. Please try again later.', () => {});
+          setPurchasing(null);
+        }
       } else {
         // Demo mode for development
         await processDemoPurchase(item);
@@ -95,8 +109,31 @@ export default function ShopScreen() {
       }
     } catch (error) {
       console.error('Purchase error:', error);
-      alert('Purchase failed. Please try again.');
       setPurchasing(null);
+    }
+  };
+
+  const verifyPayment = async (item: ShopItem, invoiceId: string) => {
+    try {
+      const response = await fetch(`${API_URL}/api/payments/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          telegramId: String(player?.telegramId),
+          itemId: item.id,
+          paymentId: invoiceId,
+        }),
+      });
+      
+      const data = await response.json();
+      
+      if (data.success && item.type === 'coins') {
+        addQuack(item.value);
+      }
+      
+      (window as any).Telegram?.WebApp?.showAlert(`✅ Purchase successful!\n\n${item.name} has been added to your account.`, () => {});
+    } catch (error) {
+      console.error('Verification error:', error);
     }
   };
 
@@ -174,6 +211,13 @@ export default function ShopScreen() {
             exit={{ opacity: 0, y: -20 }}
             className="space-y-3"
           >
+            {currentItems.length === 0 && (
+              <div className="bg-white/20 rounded-xl p-8 text-center">
+                <div className="text-4xl mb-2">🛒</div>
+                <p className="text-white font-medium">No items available</p>
+                <p className="text-white/70 text-sm">Check back later!</p>
+              </div>
+            )}
             {currentItems.map((item, index) => (
               <motion.div
                 key={item.id}

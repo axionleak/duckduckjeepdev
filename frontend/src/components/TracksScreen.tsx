@@ -118,8 +118,8 @@ export function TracksScreen() {
         <ul className="text-gray-400 text-sm space-y-1">
           <li>• Higher difficulty = Higher bonus multiplier</li>
           <li>• Bonus applies to all tap earnings</li>
-          <li>• Complete tracks to set best times</li>
-          <li>• Leaderboards coming soon!</li>
+          <li>• Complete tracks in Racing mode to set times</li>
+          <li>• Compete with friends in multiplayer races!</li>
         </ul>
       </div>
     </div>

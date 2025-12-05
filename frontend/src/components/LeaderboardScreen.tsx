@@ -27,20 +27,18 @@ interface LeaderboardEntry {
 
 interface Prize {
   rank: number;
-  coins: number;
-  quack: number;
-  title?: string;
+  badge: string;
+  title: string;
 }
 
-const WEEKLY_PRIZES: Prize[] = [
-  { rank: 1, coins: 50000000, quack: 100000, title: '🏆 Champion Duck' },
-  { rank: 2, coins: 25000000, quack: 50000, title: '🥈 Elite Duck' },
-  { rank: 3, coins: 10000000, quack: 25000, title: '🥉 Master Duck' },
-  { rank: 5, coins: 5000000, quack: 10000, title: 'Top 5' },
-  { rank: 10, coins: 2500000, quack: 5000, title: 'Top 10' },
-  { rank: 25, coins: 1000000, quack: 2000, title: 'Top 25' },
-  { rank: 50, coins: 500000, quack: 1000, title: 'Top 50' },
-  { rank: 100, coins: 250000, quack: 500, title: 'Top 100' },
+// Recognition tiers (no false promises of coins)
+const RECOGNITION_TIERS: Prize[] = [
+  { rank: 1, badge: '🏆', title: 'Champion Duck' },
+  { rank: 2, badge: '🥈', title: 'Elite Duck' },
+  { rank: 3, badge: '🥉', title: 'Master Duck' },
+  { rank: 10, badge: '⭐', title: 'Top 10' },
+  { rank: 50, badge: '🌟', title: 'Top 50' },
+  { rank: 100, badge: '✨', title: 'Top 100' },
 ];
 
 // Mock leaderboard data - will be replaced with API call
@@ -63,7 +61,15 @@ export function LeaderboardScreen() {
   const fetchLeaderboard = async () => {
     setLoading(true);
     try {
-      const endpoint = activeTab === 'weekly' ? '/leaderboard/weekly' : '/leaderboard/global';
+      let endpoint: string;
+      if (activeTab === 'friends') {
+        endpoint = `/leaderboard/friends/${player?.telegramId}`;
+      } else if (activeTab === 'weekly') {
+        endpoint = '/leaderboard/weekly';
+      } else {
+        endpoint = '/leaderboard/global';
+      }
+      
       const response = await fetch(`${API_URL}${endpoint}`);
       const data = await response.json();
       
@@ -71,10 +77,10 @@ export function LeaderboardScreen() {
         const entries: LeaderboardEntry[] = data.leaderboard.map((entry: any) => ({
           position: entry.position,
           username: entry.username || 'Anonymous',
-          totalQuack: entry.totalQuack || entry.weeklyEarned || 0,
+          totalQuack: entry.totalTaps || entry.totalQuack || entry.weeklyEarned || 0,
           duck: entry.duck || 'snowbird',
           rank: entry.rank || 'Bronze Duckling',
-          isCurrentUser: entry.telegramId === String(player?.telegramId),
+          isCurrentUser: entry.telegramId === String(player?.telegramId) || entry.isCurrentUser,
         }));
         setLeaderboard(entries);
         
@@ -92,8 +98,8 @@ export function LeaderboardScreen() {
     }
   };
   
-  // Calculate user's potential prize
-  const userPrize = WEEKLY_PRIZES.find(p => userPosition <= p.rank);
+  // Calculate user's recognition tier
+  const userTier = RECOGNITION_TIERS.find(p => userPosition <= p.rank);
   
   // Countdown timer
   useEffect(() => {
@@ -219,22 +225,22 @@ export function LeaderboardScreen() {
             <div className="bg-gradient-to-br from-purple-600/20 to-pink-600/20 rounded-xl p-4 mb-4 border border-purple-500/30">
               <h3 className="font-bold text-white mb-3 flex items-center gap-2">
                 <Star className="w-5 h-5 text-yellow-400" />
-                Weekly Prize Pool
+                Weekly Recognition
               </h3>
               <div className="space-y-2">
-                {WEEKLY_PRIZES.slice(0, 5).map((prize) => (
-                  <div key={prize.rank} className="flex items-center justify-between bg-gray-800/50 rounded-lg p-2">
+                {RECOGNITION_TIERS.map((tier) => (
+                  <div key={tier.rank} className="flex items-center justify-between bg-gray-800/50 rounded-lg p-2">
                     <div className="flex items-center gap-2">
-                      <span className="text-lg">{prize.rank <= 3 ? ['🥇', '🥈', '🥉'][prize.rank - 1] : `#${prize.rank}`}</span>
-                      <span className="text-gray-300 text-sm">{prize.title}</span>
+                      <span className="text-lg">{tier.badge}</span>
+                      <span className="text-gray-300 text-sm">{tier.title}</span>
                     </div>
                     <div className="text-right">
-                      <p className="text-yellow-400 font-bold text-sm">{formatNumber(prize.coins)}</p>
-                      <p className="text-purple-400 text-xs">+{formatNumber(prize.quack)} $QUACK</p>
+                      <p className="text-gray-400 text-sm">Top {tier.rank}</p>
                     </div>
                   </div>
                 ))}
               </div>
+              <p className="text-gray-400 text-xs mt-3 text-center">Compete for recognition! Payouts distributed from the payout pool.</p>
             </div>
           </motion.div>
         )}
@@ -258,11 +264,11 @@ export function LeaderboardScreen() {
               <p className="text-white font-bold">{player?.username || 'You'}</p>
               <p className="text-yellow-400 text-sm">{formatNumber(player?.totalEarned || 0)} coins</p>
             </div>
-            {userPrize && (
+            {userTier && (
               <div className="text-right">
-                <p className="text-xs text-gray-400">Your prize</p>
-                <p className="text-green-400 font-bold">{formatNumber(userPrize.coins)}</p>
-                <p className="text-purple-400 text-xs">+{formatNumber(userPrize.quack)} $QUACK</p>
+                <p className="text-xs text-gray-400">Your tier</p>
+                <p className="text-green-400 font-bold text-lg">{userTier.badge}</p>
+                <p className="text-gray-400 text-xs">{userTier.title}</p>
               </div>
             )}
           </div>
@@ -300,9 +306,9 @@ export function LeaderboardScreen() {
               
               <div className="text-right">
                 <p className="text-yellow-400 font-bold">{formatNumber(entry.totalQuack)}</p>
-                {WEEKLY_PRIZES.find(p => entry.position <= p.rank) && (
-                  <p className="text-green-400 text-xs">
-                    🎁 {WEEKLY_PRIZES.find(p => entry.position <= p.rank)?.title}
+                {RECOGNITION_TIERS.find(p => entry.position <= p.rank) && (
+                  <p className="text-gray-400 text-xs">
+                    {RECOGNITION_TIERS.find(p => entry.position <= p.rank)?.badge} {RECOGNITION_TIERS.find(p => entry.position <= p.rank)?.title}
                   </p>
                 )}
               </div>

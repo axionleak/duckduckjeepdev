@@ -12,7 +12,6 @@ const MAX_ENERGY = 1000;
 const ENERGY_REGEN_RATE = 1; // per second
 const BASE_TAP_EARN = 1;
 const ENERGY_PER_TAP = 1;
-const PASSIVE_INCOME_INTERVAL = 3600000; // 1 hour in ms
 const CRITICAL_TAP_CHANCE = 0.05; // 5% chance
 const CRITICAL_TAP_MULTIPLIER = 5;
 
@@ -36,7 +35,7 @@ interface GameStore {
   initializeGame: (telegramId: number, username: string) => Promise<void>;
   syncWithBackend: () => Promise<void>;
   tap: () => TapResult | null;
-  collectPassiveIncome: () => number;
+  collectPassiveIncome: () => Promise<number>;
   selectDuck: (duckId: string) => void;
   selectTrack: (trackId: string) => void;
   unlockDuck: (duckId: string) => boolean;
@@ -264,28 +263,31 @@ export const useGameStore = create<GameStore>()(
         return result;
       },
 
-      // Collect passive income from garage
-      collectPassiveIncome: () => {
+      // Collect passive income from garage - now syncs with backend
+      collectPassiveIncome: async () => {
         const { player } = get();
         if (!player || player.passiveIncomeRate === 0) return 0;
 
-        const now = Date.now();
-        const timePassed = now - player.lastPassiveCollection;
-        const hoursPassad = Math.min(timePassed / PASSIVE_INCOME_INTERVAL, 24); // Cap at 24 hours
-        const earned = Math.floor(player.passiveIncomeRate * hoursPassad);
-
-        if (earned > 0) {
-          set({
-            player: {
-              ...player,
-              quackBalance: player.quackBalance + earned,
-              totalEarned: player.totalEarned + earned,
-              lastPassiveCollection: now,
-            },
-          });
+        try {
+          // Call backend to claim passive income
+          const { data } = await gameApi.claimPassive(String(player.telegramId));
+          
+          if (data?.success && data.claimed > 0) {
+            set({
+              player: {
+                ...player,
+                quackBalance: data.totalQuack || (player.quackBalance + data.claimed),
+                totalEarned: player.totalEarned + data.claimed,
+                lastPassiveCollection: Date.now(),
+              },
+            });
+            return data.claimed;
+          }
+          return 0;
+        } catch (error) {
+          console.error('Failed to claim passive income:', error);
+          return 0;
         }
-
-        return earned;
       },
 
       // Select a duck

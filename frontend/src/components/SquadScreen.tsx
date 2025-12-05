@@ -102,19 +102,14 @@ export function SquadScreen() {
     } finally {
       setLoading(false);
     }
-  }, [player]);
+  }, []);  // Remove player dependency to prevent constant refresh
 
-  // Initial fetch
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
-
-  // Also fetch when player changes
+  // Initial fetch only once when player is available
   useEffect(() => {
     if (player?.telegramId) {
       fetchData();
     }
-  }, [player?.telegramId, fetchData]);
+  }, [player?.telegramId]);
 
   const handleJoinSquad = async (squadId: string) => {
     const currentPlayer = player || useGameStore.getState().player;

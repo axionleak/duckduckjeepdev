@@ -29,41 +29,6 @@ interface TaskGroups {
   achievement: Task[];
 }
 
-// Daily Combo Component
-function DailyCombo() {
-  const [comboCards] = useState(['?', '?', '?']);
-  const [revealed] = useState([false, false, false]);
-
-  return (
-    <div className="bg-gradient-to-r from-purple-600/20 to-pink-600/20 rounded-2xl p-4 mb-4 border border-purple-500/30">
-      <div className="flex justify-between items-center mb-3">
-        <div>
-          <h3 className="text-white font-bold">Daily Combo</h3>
-          <p className="text-gray-400 text-xs">Find all 3 cards for bonus!</p>
-        </div>
-        <div className="bg-purple-500/30 px-3 py-1 rounded-full">
-          <span className="text-purple-300 text-sm font-bold">+500K</span>
-        </div>
-      </div>
-      <div className="flex gap-3 justify-center">
-        {comboCards.map((card, idx) => (
-          <motion.div
-            key={idx}
-            whileHover={{ scale: 1.05 }}
-            className={`w-16 h-20 rounded-xl flex items-center justify-center text-2xl font-bold ${
-              revealed[idx]
-                ? 'bg-gradient-to-br from-yellow-400 to-orange-500'
-                : 'bg-gray-700 border-2 border-dashed border-gray-600'
-            }`}
-          >
-            {card}
-          </motion.div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 // Task Item Component
 function TaskItem({ 
   task, 
@@ -245,8 +210,6 @@ export function EarnScreen({ onNavigate }: { onNavigate?: (tab: string) => void 
           </div>
         </div>
       </div>
-      
-      <div className="px-4"><DailyCombo /></div>
       
       <div className="px-4 mb-4"><PayoutInfo /></div>
       
