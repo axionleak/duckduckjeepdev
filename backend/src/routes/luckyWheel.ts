@@ -175,8 +175,79 @@ router.get('/status/:telegramId', async (req: Request, res: Response) => {
 });
 
 // ============================================
+// POST /api/lucky-wheel/create-invoice
+// Create a Stars payment invoice for lottery entries
+// ============================================
+router.post('/create-invoice', async (req: Request, res: Response) => {
+  try {
+    const { telegramId, entries = 1 } = req.body;
+
+    if (!telegramId) {
+      return res.status(400).json({ error: 'Missing telegramId' });
+    }
+
+    if (entries < 1 || entries > 10) {
+      return res.status(400).json({ error: 'Entries must be between 1 and 10' });
+    }
+
+    const totalCost = SPIN_COST_STARS * entries;
+    const invoiceId = `lottery_${telegramId}_${entries}_${Date.now()}`;
+
+    // Create invoice link using Telegram Bot API
+    const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
+    if (!BOT_TOKEN) {
+      return res.status(500).json({ error: 'Bot token not configured' });
+    }
+
+    const invoicePayload = JSON.stringify({
+      type: 'lottery_entry',
+      telegramId,
+      entries,
+      invoiceId,
+      timestamp: Date.now(),
+    });
+
+    const response = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/createInvoiceLink`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: `🦆 Ducky Lottery - ${entries} ${entries === 1 ? 'Entry' : 'Entries'}`,
+        description: `Enter the Ducky Lottery for a chance to win big! 30% goes to the winner, 30% to conservation.`,
+        payload: invoicePayload,
+        currency: 'XTR', // Telegram Stars
+        prices: [
+          {
+            label: `${entries} Lottery ${entries === 1 ? 'Entry' : 'Entries'}`,
+            amount: totalCost,
+          },
+        ],
+        provider_token: '', // Empty for Stars payments
+      }),
+    });
+
+    const data = await response.json() as { ok: boolean; result?: string; description?: string };
+
+    if (!data.ok) {
+      console.error('Failed to create invoice:', data);
+      return res.status(500).json({ error: data.description || 'Failed to create invoice' });
+    }
+
+    res.json({
+      success: true,
+      invoiceId,
+      invoiceLink: data.result, // This is the URL to open with openInvoice
+      starsPrice: totalCost,
+      entries,
+    });
+  } catch (error) {
+    console.error('Error creating lottery invoice:', error);
+    res.status(500).json({ error: 'Failed to create invoice' });
+  }
+});
+
+// ============================================
 // POST /api/lucky-wheel/enter
-// Enter the current lottery round
+// Enter the current lottery round (called after payment verified)
 // ============================================
 router.post('/enter', async (req: Request, res: Response) => {
   try {

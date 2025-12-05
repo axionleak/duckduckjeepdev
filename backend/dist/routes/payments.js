@@ -5,6 +5,11 @@ const express_1 = require("express");
 const index_js_1 = require("../bot/index.js");
 const index_js_2 = require("../db/index.js");
 const router = (0, express_1.Router)();
+// ============================================
+// REVENUE SPLIT - 10% goes to Duck Conservation Fund! 🦆
+// ============================================
+const CONSERVATION_FUND_PERCENT = 0.10; // 10% of all proceeds
+const STARS_TO_USD_RATE = 0.013; // Approximate USD value per Star
 const SHOP_ITEMS = [
     // Coin Packages
     {
@@ -132,6 +137,27 @@ const SHOP_ITEMS = [
         value: 30,
         icon: '🚫',
     },
+    // Jeep Upgrades - Visual Effects
+    {
+        id: 'jeep_tire_squeal',
+        name: 'Tire Squeal Effect',
+        description: 'Tires screech & smoke at 5+ combo! 🔊',
+        starsPrice: 25,
+        type: 'cosmetic',
+        value: 1, // permanent unlock
+        icon: '🛞',
+        popular: true,
+    },
+    {
+        id: 'jeep_afterburner',
+        name: 'Afterburner Flames',
+        description: 'F-16 style flames blast from your Jeep at 10+ combo! 🔥',
+        starsPrice: 50,
+        type: 'cosmetic',
+        value: 1, // permanent unlock
+        icon: '🚀',
+        bestValue: true,
+    },
 ];
 // ============================================
 // GET /api/payments/shop
@@ -144,6 +170,7 @@ router.get('/shop', async (req, res) => {
             coins: SHOP_ITEMS.filter(item => item.type === 'coins'),
             boosts: SHOP_ITEMS.filter(item => item.type === 'boost'),
             premium: SHOP_ITEMS.filter(item => item.type === 'premium'),
+            jeepUpgrades: SHOP_ITEMS.filter(item => item.type === 'cosmetic'),
         };
         res.json({
             success: true,
@@ -212,7 +239,8 @@ router.post('/create-invoice', async (req, res) => {
 // ============================================
 // POST /api/payments/verify
 // Verify a successful payment and credit the user
-// Revenue Split: 50% business, 30% payout pool, 20% reserves
+// Shop purchases: 100% to business (after Telegram's 30% cut)
+// Lottery/Racing: 40% business, 30% to winner via instant TON
 // ============================================
 router.post('/verify', async (req, res) => {
     try {
@@ -228,9 +256,10 @@ router.post('/verify', async (req, res) => {
         // For now, we'll trust the client and process the reward
         const now = Date.now();
         const starsAmount = item.starsPrice;
-        // Shop purchases: 100% goes to business (after Telegram's 30% cut)
-        // No player pool for shop items - payouts only for gambling/racing
-        const businessShare = starsAmount;
+        // Revenue split: 10% goes to Duck Conservation Fund! 🦆
+        const conservationShare = Math.floor(starsAmount * CONSERVATION_FUND_PERCENT);
+        const conservationUsd = conservationShare * STARS_TO_USD_RATE;
+        const businessShare = starsAmount - conservationShare;
         // Get player ID
         const playerResult = await (0, index_js_2.query)('SELECT id FROM players WHERE telegram_id = $1', [telegramId]);
         const playerId = playerResult.rows[0]?.id;
@@ -238,9 +267,19 @@ router.post('/verify', async (req, res) => {
         const purchaseResult = await (0, index_js_2.query)(`INSERT INTO purchases (player_id, telegram_id, item_id, stars_spent, telegram_payment_id, created_at)
        VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`, [playerId, telegramId, itemId, starsAmount, paymentId || null, now]);
         const purchaseId = purchaseResult.rows[0].id;
-        // Record the revenue split (shop = 100% business, no player pool)
-        await (0, index_js_2.query)(`INSERT INTO revenue_splits (purchase_id, stars_total, business_share, payout_pool_share, reserve_share, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6)`, [purchaseId, starsAmount, businessShare, 0, 0, now]);
+        // Record the revenue split with conservation fund
+        await (0, index_js_2.query)(`INSERT INTO revenue_splits (purchase_id, stars_total, business_share, payout_pool_share, reserve_share, conservation_share, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`, [purchaseId, starsAmount, businessShare, 0, 0, conservationShare, now]);
+        // Add to conservation fund 🦆
+        await (0, index_js_2.query)(`UPDATE conservation_fund SET 
+        total_stars = total_stars + $1, 
+        total_usd = total_usd + $2,
+        last_updated = $3
+       WHERE id = 1`, [conservationShare, conservationUsd, now]);
+        // Record individual contribution
+        await (0, index_js_2.query)(`INSERT INTO conservation_contributions (purchase_id, telegram_id, stars_amount, usd_amount, created_at)
+       VALUES ($1, $2, $3, $4, $5)`, [purchaseId, telegramId, conservationShare, conservationUsd, now]);
+        console.log(`🦆 Conservation fund: +${conservationShare} stars ($${conservationUsd.toFixed(4)}) from ${telegramId}`);
         // No payout pool contribution from shop purchases
         // Payouts only from lottery/racing entry fees
         // Update player's total spent
@@ -281,6 +320,29 @@ router.post('/verify', async (req, res) => {
                     message: isLifetime
                         ? 'Lifetime Premium activated! 👑'
                         : `Premium activated for ${premiumDays} days!`,
+                };
+                break;
+            case 'cosmetic':
+                // Handle Jeep visual effect upgrades
+                let effectName = '';
+                let effectKey = '';
+                if (item.id === 'jeep_tire_squeal') {
+                    effectName = 'Tire Squeal Effect';
+                    effectKey = 'tireSqueal';
+                }
+                else if (item.id === 'jeep_afterburner') {
+                    effectName = 'Afterburner Flames';
+                    effectKey = 'afterburner';
+                }
+                // Store the unlock in the database
+                await (0, index_js_2.query)(`INSERT INTO player_cosmetics (telegram_id, cosmetic_id, unlocked_at)
+           VALUES ($1, $2, $3)
+           ON CONFLICT (telegram_id, cosmetic_id) DO NOTHING`, [telegramId, item.id, now]);
+                reward = {
+                    type: 'cosmetic',
+                    effectId: item.id,
+                    effectKey: effectKey,
+                    message: `${effectName} unlocked! 🎉 ${item.id === 'jeep_tire_squeal' ? 'Get 5+ combo to see tire smoke!' : 'Get 10+ combo to blast afterburner flames!'}`,
                 };
                 break;
         }
@@ -358,6 +420,45 @@ router.get('/status/:telegramId', async (req, res) => {
     catch (error) {
         console.error('Error fetching status:', error);
         res.status(500).json({ error: 'Failed to fetch status' });
+    }
+});
+// ============================================
+// GET /api/payments/conservation-fund
+// Get the Duck Conservation Fund totals 🦆
+// 10% of all proceeds go to help real ducks!
+// ============================================
+router.get('/conservation-fund', async (req, res) => {
+    try {
+        // Get fund totals
+        const fundResult = await (0, index_js_2.query)('SELECT total_stars, total_usd, last_updated FROM conservation_fund WHERE id = 1');
+        const fund = fundResult.rows[0] || { total_stars: 0, total_usd: 0 };
+        // Get total number of contributors
+        const contributorResult = await (0, index_js_2.query)('SELECT COUNT(DISTINCT telegram_id) as count FROM conservation_contributions');
+        const contributors = parseInt(contributorResult.rows[0]?.count || '0');
+        // Get recent contributions (last 5)
+        const recentResult = await (0, index_js_2.query)(`SELECT telegram_id, stars_amount, usd_amount, created_at 
+       FROM conservation_contributions 
+       ORDER BY created_at DESC 
+       LIMIT 5`);
+        res.json({
+            success: true,
+            fund: {
+                totalStars: parseInt(fund.total_stars || '0'),
+                totalUsd: parseFloat(fund.total_usd || '0'),
+                contributors: contributors,
+                lastUpdated: fund.last_updated ? parseInt(fund.last_updated) : null,
+                mission: '10% of ALL proceeds go to purchasing land for duck habitats 🦆🌿',
+            },
+            recentContributions: recentResult.rows.map(r => ({
+                stars: r.stars_amount,
+                usd: parseFloat(r.usd_amount),
+                timestamp: parseInt(r.created_at),
+            })),
+        });
+    }
+    catch (error) {
+        console.error('Error fetching conservation fund:', error);
+        res.status(500).json({ error: 'Failed to fetch conservation fund' });
     }
 });
 exports.default = router;

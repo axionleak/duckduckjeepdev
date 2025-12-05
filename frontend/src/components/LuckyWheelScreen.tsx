@@ -174,7 +174,8 @@ export function LuckyWheelScreen() {
     window.Telegram?.WebApp?.HapticFeedback?.impactOccurred('medium');
 
     try {
-      const response = await fetch(`${API_URL}/api/lucky-wheel/enter`, {
+      // Step 1: Create invoice for lottery entry
+      const invoiceResponse = await fetch(`${API_URL}/api/lucky-wheel/create-invoice`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -183,35 +184,63 @@ export function LuckyWheelScreen() {
         }),
       });
 
-      const data = await response.json();
+      const invoiceData = await invoiceResponse.json();
       
-      if (data.success) {
-        window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success');
-        
-        // Update local state
-        setPlayerEntries(prev => prev + entriesToBuy);
-        setRound(data.round);
-        
-        // Check if draw happened
-        if (data.draw?.success) {
-          setDrawResult(data.draw);
-          
-          // If current user won, update their balance
-          if (data.draw.winner.telegramId === String(player?.telegramId)) {
-            addQuack(data.draw.winner.amount);
-            window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success');
+      if (!invoiceData.success) {
+        window.Telegram?.WebApp?.showAlert?.(invoiceData.error || 'Failed to create invoice', () => {});
+        setEntering(false);
+        return;
+      }
+
+      // Step 2: Open Telegram Stars payment
+      const tg = window.Telegram?.WebApp;
+      if (!tg?.openInvoice) {
+        window.Telegram?.WebApp?.showAlert?.('Telegram payment not available', () => {});
+        setEntering(false);
+        return;
+      }
+
+      // Open the invoice link - this will show Telegram's payment UI
+      tg.openInvoice(invoiceData.invoiceLink, async (status: string) => {
+        if (status === 'paid') {
+          // Step 3: Payment successful - register entry
+          try {
+            const entryResponse = await fetch(`${API_URL}/api/lucky-wheel/enter`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                telegramId: String(player?.telegramId),
+                entries: entriesToBuy,
+                invoiceId: invoiceData.invoiceId,
+              }),
+            });
+
+            const entryData = await entryResponse.json();
+            
+            if (entryData.success) {
+              window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success');
+              setPlayerEntries(prev => prev + entriesToBuy);
+              setRound(entryData.round);
+              fetchStatus();
+            } else {
+              window.Telegram?.WebApp?.showAlert?.(entryData.error || 'Failed to enter', () => {});
+            }
+          } catch (error) {
+            console.error('Failed to register entry:', error);
+            window.Telegram?.WebApp?.showAlert?.('Payment received but entry failed. Contact support.', () => {});
           }
+        } else if (status === 'cancelled') {
+          // User cancelled payment
+          console.log('Payment cancelled');
+        } else if (status === 'failed') {
+          window.Telegram?.WebApp?.showAlert?.('Payment failed. Please try again.', () => {});
         }
         
-        // Refresh full status
-        fetchStatus();
-      } else {
-        window.Telegram?.WebApp?.showAlert?.(data.error || 'Failed to enter', () => {});
-      }
+        setEntering(false);
+      });
     } catch (error) {
       console.error('Failed to enter lottery:', error);
       window.Telegram?.WebApp?.showAlert?.('Network error', () => {});
-    } finally {
       setEntering(false);
     }
   };
