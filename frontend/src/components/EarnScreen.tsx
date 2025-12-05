@@ -292,7 +292,7 @@ export function EarnScreen({ onNavigate }: { onNavigate?: (tab: string) => void 
             >
               <span className="text-3xl">🎰</span>
               <h4 className="font-bold text-white mt-2">🦆 Ducky Lottery</h4>
-              <p className="text-xs text-white/70">Free daily spin!</p>
+              <p className="text-xs text-white/70">Win big with 10⭐!</p>
             </motion.button>
             
             <motion.button
