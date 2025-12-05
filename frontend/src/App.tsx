@@ -28,7 +28,7 @@ const ShopScreen = lazy(() => import('./components/ShopScreen'));
 const LuckyWheelScreen = lazy(() => import('./components/LuckyWheelScreen'));
 const AchievementsScreen = lazy(() => import('./components/AchievementsScreen'));
 const MysteryBoxScreen = lazy(() => import('./components/MysteryBoxScreen'));
-const RacingScreen = lazy(() => import('./components/RacingScreen'));
+const TonRacingScreen = lazy(() => import('./components/TonRacingScreen'));
 const ConservationScreen = lazy(() => import('./components/ConservationScreen'));
 
 // Loading fallback component
@@ -164,7 +164,7 @@ function App() {
               {activeTab === 'wheel' && <LuckyWheelScreen />}
               {activeTab === 'achievements' && <AchievementsScreen />}
               {activeTab === 'boxes' && <MysteryBoxScreen />}
-              {activeTab === 'racing' && <RacingScreen telegramId={String(player.telegramId)} />}
+              {activeTab === 'racing' && <TonRacingScreen telegramId={String(player.telegramId)} username={player.username} />}
               {activeTab === 'conservation' && <ConservationScreen />}
             </Suspense>
           </motion.main>

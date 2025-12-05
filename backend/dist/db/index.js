@@ -463,6 +463,84 @@ async function initDatabase() {
         BEGIN ALTER TABLE revenue_splits ADD COLUMN conservation_share INT DEFAULT 0; EXCEPTION WHEN duplicate_column THEN NULL; END;
       END $$;
     `);
+        // Create ton_races table - TON betting tap races 🏎️💰
+        await client.query(`
+      CREATE TABLE IF NOT EXISTS ton_races (
+        id SERIAL PRIMARY KEY,
+        entry_fee_ton DECIMAL(10, 4) NOT NULL,
+        status VARCHAR(20) DEFAULT 'waiting',
+        player_count INT DEFAULT 0,
+        ready_count INT DEFAULT 0,
+        pot_amount_ton DECIMAL(12, 4) DEFAULT 0,
+        countdown_started_at BIGINT,
+        race_started_at BIGINT,
+        race_ended_at BIGINT,
+        winner_telegram_id VARCHAR(50),
+        winner_prize_ton DECIMAL(12, 4),
+        conservation_amount_ton DECIMAL(12, 4),
+        business_amount_ton DECIMAL(12, 4),
+        created_at BIGINT NOT NULL
+      );
+    `);
+        // Create ton_race_entries table - individual race entries
+        await client.query(`
+      CREATE TABLE IF NOT EXISTS ton_race_entries (
+        id SERIAL PRIMARY KEY,
+        race_id INT NOT NULL REFERENCES ton_races(id),
+        telegram_id VARCHAR(50) NOT NULL,
+        username VARCHAR(100),
+        taps INT DEFAULT 0,
+        is_ready BOOLEAN DEFAULT false,
+        position INT,
+        payment_verified BOOLEAN DEFAULT false,
+        payment_tx_hash VARCHAR(100),
+        mystery_box_won BOOLEAN DEFAULT false,
+        prize_won_ton DECIMAL(12, 4) DEFAULT 0,
+        joined_at BIGINT NOT NULL,
+        UNIQUE(race_id, telegram_id)
+      );
+    `);
+        // Create ton_race_payouts table - tracks payouts for winners
+        await client.query(`
+      CREATE TABLE IF NOT EXISTS ton_race_payouts (
+        id SERIAL PRIMARY KEY,
+        race_id INT NOT NULL REFERENCES ton_races(id),
+        telegram_id VARCHAR(50) NOT NULL,
+        amount_ton DECIMAL(12, 4) NOT NULL,
+        payout_type VARCHAR(20) NOT NULL,
+        tx_hash VARCHAR(100),
+        status VARCHAR(20) DEFAULT 'pending',
+        created_at BIGINT NOT NULL,
+        completed_at BIGINT
+      );
+    `);
+        // Create race_results_ton table - stores race results
+        await client.query(`
+      CREATE TABLE IF NOT EXISTS race_results_ton (
+        id SERIAL PRIMARY KEY,
+        race_id INT,
+        telegram_id VARCHAR(50) NOT NULL,
+        username VARCHAR(100),
+        position INT NOT NULL,
+        taps INT DEFAULT 0,
+        prize_ton DECIMAL(12, 4) DEFAULT 0,
+        mystery_box_awarded BOOLEAN DEFAULT false,
+        created_at BIGINT NOT NULL
+      );
+    `);
+        // Create mystery_box_rewards table - tracks mystery boxes from various sources
+        await client.query(`
+      CREATE TABLE IF NOT EXISTS mystery_box_rewards (
+        id SERIAL PRIMARY KEY,
+        telegram_id VARCHAR(50) NOT NULL,
+        source VARCHAR(50) NOT NULL,
+        source_id VARCHAR(100),
+        box_type VARCHAR(50) DEFAULT 'standard',
+        created_at BIGINT NOT NULL,
+        claimed BOOLEAN DEFAULT false,
+        claimed_at BIGINT
+      );
+    `);
         // Create indexes
         await client.query(`CREATE INDEX IF NOT EXISTS idx_tasks_telegram ON tasks_completed(telegram_id);`);
         await client.query(`CREATE INDEX IF NOT EXISTS idx_daily_tasks_telegram ON daily_task_progress(telegram_id, date);`);
@@ -478,6 +556,9 @@ async function initDatabase() {
         await client.query(`CREATE INDEX IF NOT EXISTS idx_share_history_telegram ON share_history(telegram_id);`);
         await client.query(`CREATE INDEX IF NOT EXISTS idx_payouts_telegram ON payouts(telegram_id);`);
         await client.query(`CREATE INDEX IF NOT EXISTS idx_payouts_week ON payouts(payout_week);`);
+        await client.query(`CREATE INDEX IF NOT EXISTS idx_ton_races_status ON ton_races(status);`);
+        await client.query(`CREATE INDEX IF NOT EXISTS idx_ton_race_entries_race ON ton_race_entries(race_id);`);
+        await client.query(`CREATE INDEX IF NOT EXISTS idx_ton_race_entries_telegram ON ton_race_entries(telegram_id);`);
         console.log('✅ Database tables initialized');
     }
     catch (error) {

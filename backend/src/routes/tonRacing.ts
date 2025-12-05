@@ -1,0 +1,735 @@
+// Duck Duck Jeep - TON Racing System
+// Bet-based tap races where all players pay the same TON entry fee
+// Winner takes 60%, 20% to conservation, 20% to business
+
+import { Router, Request, Response } from 'express';
+import { query } from '../db/index.js';
+import tonWallet from '../services/tonWallet.js';
+
+const router = Router();
+
+// Race configuration
+const MIN_PLAYERS = 10;
+const MAX_PLAYERS = 50;
+const READY_THRESHOLD = 80; // 80% must be ready
+const MIN_READY_PLAYERS = 8; // Or at least 8 ready
+const COUNTDOWN_SECONDS = 10;
+const RACE_DURATION_SECONDS = 30;
+
+// Entry fee tiers (in TON)
+const ENTRY_TIERS = [0.1, 0.5, 1, 2, 5];
+
+// Prize distribution
+const WINNER_PERCENTAGE = 60;
+const CONSERVATION_PERCENTAGE = 20;
+const BUSINESS_PERCENTAGE = 20;
+
+// Active race lobbies (in-memory, keyed by entry fee)
+interface RaceLobby {
+  id: string;
+  entryFeeTon: number;
+  players: RacePlayer[];
+  readyCount: number;
+  status: 'waiting' | 'countdown' | 'racing' | 'finished';
+  countdownStartedAt: number | null;
+  raceStartedAt: number | null;
+  raceEndsAt: number | null;
+  createdAt: number;
+}
+
+interface RacePlayer {
+  telegramId: string;
+  username: string;
+  taps: number;
+  isReady: boolean;
+  joinedAt: number;
+  txHash?: string; // TON payment transaction hash
+}
+
+interface RaceResult {
+  telegramId: string;
+  username: string;
+  taps: number;
+  position: number;
+  prize: number;
+  mysteryBox: boolean;
+}
+
+// One active lobby per tier
+const activeLobbies: Map<number, RaceLobby> = new Map();
+
+// Helper to get or create lobby for a tier
+function getOrCreateLobby(entryFeeTon: number): RaceLobby {
+  let lobby = activeLobbies.get(entryFeeTon);
+  
+  if (!lobby || lobby.status === 'finished') {
+    lobby = {
+      id: `race_${entryFeeTon}_${Date.now()}`,
+      entryFeeTon,
+      players: [],
+      readyCount: 0,
+      status: 'waiting',
+      countdownStartedAt: null,
+      raceStartedAt: null,
+      raceEndsAt: null,
+      createdAt: Date.now()
+    };
+    activeLobbies.set(entryFeeTon, lobby);
+  }
+  
+  return lobby;
+}
+
+// ============================================
+// GET /api/ton-racing/lobbies
+// Get all active lobbies with player counts
+// ============================================
+router.get('/lobbies', async (req: Request, res: Response) => {
+  try {
+    const lobbies = ENTRY_TIERS.map(tier => {
+      const lobby = activeLobbies.get(tier);
+      const playerCount = lobby?.players.length || 0;
+      const readyCount = lobby?.readyCount || 0;
+      const potSize = tier * playerCount;
+      const potentialWinnings = potSize * (WINNER_PERCENTAGE / 100);
+      
+      return {
+        entryFeeTon: tier,
+        playerCount,
+        readyCount,
+        minPlayers: MIN_PLAYERS,
+        maxPlayers: MAX_PLAYERS,
+        potSize,
+        potentialWinnings,
+        status: lobby?.status || 'waiting',
+        playersNeeded: Math.max(0, MIN_PLAYERS - playerCount),
+        countdownStartedAt: lobby?.countdownStartedAt,
+        raceEndsAt: lobby?.raceEndsAt
+      };
+    });
+
+    res.json({ success: true, lobbies });
+  } catch (error) {
+    console.error('Get lobbies error:', error);
+    res.status(500).json({ error: 'Failed to get lobbies' });
+  }
+});
+
+// ============================================
+// GET /api/ton-racing/lobby/:entryFee
+// Get detailed lobby info for a specific tier
+// ============================================
+router.get('/lobby/:entryFee', async (req: Request, res: Response) => {
+  try {
+    const entryFeeTon = parseFloat(req.params.entryFee);
+    const { telegramId } = req.query;
+
+    if (!ENTRY_TIERS.includes(entryFeeTon)) {
+      return res.status(400).json({ error: 'Invalid entry fee tier' });
+    }
+
+    const lobby = getOrCreateLobby(entryFeeTon);
+    const playerCount = lobby.players.length;
+    const potSize = entryFeeTon * playerCount;
+
+    // Check if requesting player is in lobby
+    const playerEntry = telegramId 
+      ? lobby.players.find(p => p.telegramId === String(telegramId))
+      : null;
+
+    // Calculate countdown remaining
+    let countdownRemaining: number | null = null;
+    if (lobby.status === 'countdown' && lobby.countdownStartedAt) {
+      const countdownEndsAt = lobby.countdownStartedAt + (COUNTDOWN_SECONDS * 1000);
+      countdownRemaining = Math.max(0, Math.floor((countdownEndsAt - Date.now()) / 1000));
+    }
+
+    // Calculate race time remaining
+    let raceTimeRemaining: number | null = null;
+    if (lobby.status === 'racing' && lobby.raceEndsAt) {
+      raceTimeRemaining = Math.max(0, Math.floor((lobby.raceEndsAt - Date.now()) / 1000));
+    }
+
+    // Ready percentage
+    const readyPercentage = playerCount > 0 
+      ? (lobby.readyCount / playerCount) * 100 
+      : 0;
+
+    const canStartCountdown = playerCount >= MIN_PLAYERS && 
+      (readyPercentage >= READY_THRESHOLD || lobby.readyCount >= MIN_READY_PLAYERS);
+
+    res.json({
+      success: true,
+      lobby: {
+        id: lobby.id,
+        entryFeeTon,
+        playerCount,
+        minPlayers: MIN_PLAYERS,
+        maxPlayers: MAX_PLAYERS,
+        potSize,
+        potentialWinnings: potSize * (WINNER_PERCENTAGE / 100),
+        conservationShare: potSize * (CONSERVATION_PERCENTAGE / 100),
+        status: lobby.status,
+        readyCount: lobby.readyCount,
+        readyPercentage: readyPercentage.toFixed(1),
+        readyThreshold: READY_THRESHOLD,
+        canStartCountdown,
+        countdownSeconds: COUNTDOWN_SECONDS,
+        countdownRemaining,
+        raceDuration: RACE_DURATION_SECONDS,
+        raceTimeRemaining
+      },
+      player: playerEntry ? {
+        isInLobby: true,
+        isReady: playerEntry.isReady,
+        taps: playerEntry.taps
+      } : {
+        isInLobby: false
+      },
+      players: lobby.players.map(p => ({
+        telegramId: p.telegramId,
+        username: p.username,
+        isReady: p.isReady,
+        taps: lobby.status === 'racing' || lobby.status === 'finished' ? p.taps : undefined
+      })),
+      leaderboard: lobby.status === 'racing' || lobby.status === 'finished'
+        ? [...lobby.players]
+            .sort((a, b) => b.taps - a.taps)
+            .map((p, i) => ({
+              position: i + 1,
+              telegramId: p.telegramId,
+              username: p.username,
+              taps: p.taps
+            }))
+        : []
+    });
+  } catch (error) {
+    console.error('Get lobby error:', error);
+    res.status(500).json({ error: 'Failed to get lobby' });
+  }
+});
+
+// ============================================
+// GET /api/ton-racing/payment-address
+// Get the TON wallet address for race entry payments
+// ============================================
+router.get('/payment-address', async (req: Request, res: Response) => {
+  try {
+    const address = process.env.TON_WALLET_ADDRESS;
+    
+    if (!address) {
+      return res.status(500).json({ error: 'Payment address not configured' });
+    }
+    
+    res.json({
+      success: true,
+      address,
+      network: process.env.TON_NETWORK || 'testnet',
+      note: 'Send exact entry fee amount in TON'
+    });
+  } catch (error) {
+    console.error('Get payment address error:', error);
+    res.status(500).json({ error: 'Failed to get payment address' });
+  }
+});
+
+// ============================================
+// POST /api/ton-racing/join
+// Join a race lobby (requires TON payment verification)
+// ============================================
+router.post('/join', async (req: Request, res: Response) => {
+  try {
+    const { telegramId, username, entryFeeTon, txHash } = req.body;
+
+    if (!telegramId || !entryFeeTon) {
+      return res.status(400).json({ error: 'Missing required fields' });
+    }
+
+    if (!ENTRY_TIERS.includes(entryFeeTon)) {
+      return res.status(400).json({ error: 'Invalid entry fee tier' });
+    }
+
+    const lobby = getOrCreateLobby(entryFeeTon);
+
+    // Check if lobby is joinable
+    if (lobby.status !== 'waiting') {
+      return res.status(400).json({ error: 'Race already in progress. Wait for next race.' });
+    }
+
+    if (lobby.players.length >= MAX_PLAYERS) {
+      return res.status(400).json({ error: 'Lobby is full' });
+    }
+
+    // Check if already in lobby
+    if (lobby.players.some(p => p.telegramId === String(telegramId))) {
+      return res.status(400).json({ error: 'Already in this lobby' });
+    }
+
+    // TODO: Verify TON payment transaction
+    // For now, we'll trust the txHash and verify amount later
+    // In production, you'd verify the transaction on-chain
+
+    // Add player to lobby
+    lobby.players.push({
+      telegramId: String(telegramId),
+      username: username || `Duck${String(telegramId).slice(0, 6)}`,
+      taps: 0,
+      isReady: false,
+      joinedAt: Date.now(),
+      txHash
+    });
+
+    // Log the entry to database (optional, main state is in memory)
+    try {
+      await query(`
+        INSERT INTO ton_race_entries (race_id, telegram_id, username, joined_at)
+        VALUES ($1, $2, $3, $4)
+        ON CONFLICT DO NOTHING
+      `, [1, telegramId, username || `Duck${String(telegramId).slice(0, 6)}`, Date.now()]);
+    } catch (dbError) {
+      // Non-critical, log but continue
+      console.log('DB log entry failed (non-critical):', dbError);
+    }
+
+    res.json({
+      success: true,
+      lobby: {
+        lobbyId: lobby.id,
+        entryFeeTon: lobby.entryFeeTon,
+        playerCount: lobby.players.length,
+        readyCount: lobby.readyCount,
+        potAmountTon: entryFeeTon * lobby.players.length,
+        status: lobby.status,
+        minPlayers: MIN_PLAYERS,
+        maxPlayers: MAX_PLAYERS,
+        readyThreshold: READY_THRESHOLD,
+        players: lobby.players.map(p => ({
+          telegramId: p.telegramId,
+          username: p.username,
+          isReady: p.isReady,
+          taps: p.taps
+        }))
+      }
+    });
+  } catch (error) {
+    console.error('Join race error:', error);
+    res.status(500).json({ error: 'Failed to join race' });
+  }
+});
+
+// ============================================
+// GET /api/ton-racing/status/:lobbyId
+// Get status of a specific lobby by ID (for polling)
+// ============================================
+router.get('/status/:lobbyId', async (req: Request, res: Response) => {
+  try {
+    const { lobbyId } = req.params;
+    const { telegramId } = req.query;
+
+    // Find lobby by ID
+    let foundLobby: RaceLobby | null = null;
+    for (const lobby of activeLobbies.values()) {
+      if (lobby.id === lobbyId) {
+        foundLobby = lobby;
+        break;
+      }
+    }
+
+    if (!foundLobby) {
+      return res.status(404).json({ error: 'Lobby not found' });
+    }
+
+    const playerCount = foundLobby.players.length;
+    const potSize = foundLobby.entryFeeTon * playerCount;
+    
+    // Get player's info if telegramId provided
+    const myPlayer = telegramId 
+      ? foundLobby.players.find(p => p.telegramId === String(telegramId))
+      : null;
+
+    res.json({
+      success: true,
+      lobby: {
+        lobbyId: foundLobby.id,
+        entryFeeTon: foundLobby.entryFeeTon,
+        playerCount,
+        readyCount: foundLobby.readyCount,
+        potAmountTon: potSize,
+        status: foundLobby.status,
+        minPlayers: MIN_PLAYERS,
+        maxPlayers: MAX_PLAYERS,
+        readyThreshold: READY_THRESHOLD,
+        countdownStartedAt: foundLobby.countdownStartedAt,
+        raceStartedAt: foundLobby.raceStartedAt,
+        raceEndsAt: foundLobby.raceEndsAt,
+        estimatedPrize: potSize * (WINNER_PERCENTAGE / 100),
+        players: foundLobby.players.map(p => ({
+          telegramId: p.telegramId,
+          username: p.username,
+          isReady: p.isReady,
+          taps: p.taps,
+          position: foundLobby!.status === 'finished' 
+            ? [...foundLobby!.players].sort((a, b) => b.taps - a.taps)
+                .findIndex(x => x.telegramId === p.telegramId) + 1
+            : undefined,
+          prizeTon: foundLobby!.status === 'finished' && p.telegramId === foundLobby!.players[0]?.telegramId
+            ? potSize * (WINNER_PERCENTAGE / 100)
+            : 0,
+          mysteryBoxWon: foundLobby!.status === 'finished' && 
+            [...foundLobby!.players].sort((a, b) => b.taps - a.taps)
+              .findIndex(x => x.telegramId === p.telegramId) < 3
+        }))
+      },
+      myPlayer: myPlayer ? {
+        telegramId: myPlayer.telegramId,
+        isReady: myPlayer.isReady,
+        taps: myPlayer.taps
+      } : null
+    });
+  } catch (error) {
+    console.error('Get status error:', error);
+    res.status(500).json({ error: 'Failed to get status' });
+  }
+});
+
+// ============================================
+// POST /api/ton-racing/ready
+// Mark yourself as ready to race
+// ============================================
+router.post('/ready', async (req: Request, res: Response) => {
+  try {
+    const { telegramId, lobbyId, entryFeeTon } = req.body;
+
+    if (!telegramId) {
+      return res.status(400).json({ error: 'Missing telegramId' });
+    }
+
+    // Find lobby by ID or entryFee
+    let lobby: RaceLobby | undefined;
+    
+    if (lobbyId) {
+      for (const l of activeLobbies.values()) {
+        if (l.id === lobbyId) {
+          lobby = l;
+          break;
+        }
+      }
+    } else if (entryFeeTon) {
+      lobby = activeLobbies.get(entryFeeTon);
+    }
+    
+    if (!lobby) {
+      return res.status(404).json({ error: 'Lobby not found' });
+    }
+
+    const player = lobby.players.find(p => p.telegramId === String(telegramId));
+    if (!player) {
+      return res.status(400).json({ error: 'Not in this lobby' });
+    }
+
+    if (player.isReady) {
+      return res.json({ success: true, alreadyReady: true });
+    }
+
+    player.isReady = true;
+    lobby.readyCount++;
+
+    // Check if we should start countdown
+    const playerCount = lobby.players.length;
+    const readyPercentage = (lobby.readyCount / playerCount) * 100;
+
+    let countdownStarted = false;
+    if (lobby.status === 'waiting' && playerCount >= MIN_PLAYERS) {
+      if (readyPercentage >= READY_THRESHOLD || lobby.readyCount >= MIN_READY_PLAYERS) {
+        // Start countdown!
+        lobby.status = 'countdown';
+        lobby.countdownStartedAt = Date.now();
+        countdownStarted = true;
+
+        // Schedule race start
+        const lobbyFee = lobby.entryFeeTon;
+        setTimeout(() => startRace(lobbyFee), COUNTDOWN_SECONDS * 1000);
+        setTimeout(() => startRace(entryFeeTon), COUNTDOWN_SECONDS * 1000);
+      }
+    }
+
+    res.json({
+      success: true,
+      readyCount: lobby.readyCount,
+      totalPlayers: playerCount,
+      countdownStarted
+    });
+  } catch (error) {
+    console.error('Ready error:', error);
+    res.status(500).json({ error: 'Failed to mark ready' });
+  }
+});
+
+// ============================================
+// POST /api/ton-racing/tap
+// Register taps during an active race
+// ============================================
+router.post('/tap', async (req: Request, res: Response) => {
+  try {
+    const { telegramId, lobbyId, entryFeeTon, taps = 1 } = req.body;
+
+    if (!telegramId) {
+      return res.status(400).json({ error: 'Missing telegramId' });
+    }
+
+    // Find lobby by ID or entryFee
+    let lobby: RaceLobby | undefined;
+    
+    if (lobbyId) {
+      for (const l of activeLobbies.values()) {
+        if (l.id === lobbyId) {
+          lobby = l;
+          break;
+        }
+      }
+    } else if (entryFeeTon) {
+      lobby = activeLobbies.get(entryFeeTon);
+    }
+    
+    if (!lobby) {
+      return res.status(404).json({ error: 'Lobby not found' });
+    }
+
+    if (lobby.status !== 'racing') {
+      return res.status(400).json({ error: 'Race not in progress' });
+    }
+
+    const player = lobby.players.find(p => p.telegramId === String(telegramId));
+    if (!player) {
+      return res.status(400).json({ error: 'Not in this race' });
+    }
+
+    // Add taps (with some anti-cheat: max 20 taps per request)
+    player.taps += Math.min(taps, 20);
+
+    // Get current position
+    const sorted = [...lobby.players].sort((a, b) => b.taps - a.taps);
+    const position = sorted.findIndex(p => p.telegramId === player.telegramId) + 1;
+
+    res.json({
+      success: true,
+      taps: player.taps,
+      position,
+      raceTimeRemaining: lobby.raceEndsAt 
+        ? Math.max(0, Math.floor((lobby.raceEndsAt - Date.now()) / 1000))
+        : null
+    });
+  } catch (error) {
+    console.error('Tap error:', error);
+    res.status(500).json({ error: 'Failed to register tap' });
+  }
+});
+
+// ============================================
+// GET /api/ton-racing/results/:raceId
+// Get results of a completed race
+// ============================================
+router.get('/results/:raceId', async (req: Request, res: Response) => {
+  try {
+    const { raceId } = req.params;
+
+    const result = await query(`
+      SELECT * FROM race_results_ton
+      WHERE race_id = $1
+      ORDER BY position ASC
+    `, [raceId]);
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Race results not found' });
+    }
+
+    const raceInfo = await query(`
+      SELECT * FROM ton_races WHERE id = $1
+    `, [raceId]);
+
+    res.json({
+      success: true,
+      race: raceInfo.rows[0] || null,
+      results: result.rows.map(r => ({
+        position: r.position,
+        telegramId: r.telegram_id,
+        username: r.username,
+        taps: r.taps,
+        prizeTon: parseFloat(r.prize_ton) || 0,
+        mysteryBox: r.mystery_box_awarded
+      }))
+    });
+  } catch (error) {
+    console.error('Get results error:', error);
+    res.status(500).json({ error: 'Failed to get results' });
+  }
+});
+
+// ============================================
+// GET /api/ton-racing/history/:telegramId
+// Get player's race history
+// ============================================
+router.get('/history/:telegramId', async (req: Request, res: Response) => {
+  try {
+    const { telegramId } = req.params;
+    const limit = parseInt(req.query.limit as string) || 20;
+
+    const result = await query(`
+      SELECT r.*, t.entry_fee_ton, t.total_pot, t.winner_telegram_id
+      FROM race_results_ton r
+      JOIN ton_races t ON t.id = r.race_id
+      WHERE r.telegram_id = $1
+      ORDER BY r.created_at DESC
+      LIMIT $2
+    `, [telegramId, limit]);
+
+    // Get stats
+    const statsResult = await query(`
+      SELECT 
+        COUNT(*) as total_races,
+        COUNT(*) FILTER (WHERE position = 1) as wins,
+        SUM(prize_ton) as total_won,
+        COUNT(*) FILTER (WHERE mystery_box_awarded = true) as mystery_boxes
+      FROM race_results_ton
+      WHERE telegram_id = $1
+    `, [telegramId]);
+
+    res.json({
+      success: true,
+      history: result.rows.map(r => ({
+        raceId: r.race_id,
+        entryFeeTon: parseFloat(r.entry_fee_ton),
+        position: r.position,
+        taps: r.taps,
+        prizeTon: parseFloat(r.prize_ton) || 0,
+        mysteryBox: r.mystery_box_awarded,
+        timestamp: parseInt(r.created_at)
+      })),
+      stats: {
+        totalRaces: parseInt(statsResult.rows[0]?.total_races) || 0,
+        wins: parseInt(statsResult.rows[0]?.wins) || 0,
+        totalWon: parseFloat(statsResult.rows[0]?.total_won) || 0,
+        mysteryBoxes: parseInt(statsResult.rows[0]?.mystery_boxes) || 0
+      }
+    });
+  } catch (error) {
+    console.error('Get history error:', error);
+    res.status(500).json({ error: 'Failed to get history' });
+  }
+});
+
+// ============================================
+// Helper: Start the race
+// ============================================
+async function startRace(entryFeeTon: number) {
+  const lobby = activeLobbies.get(entryFeeTon);
+  if (!lobby || lobby.status !== 'countdown') return;
+
+  lobby.status = 'racing';
+  lobby.raceStartedAt = Date.now();
+  lobby.raceEndsAt = Date.now() + (RACE_DURATION_SECONDS * 1000);
+
+  console.log(`🏁 Race started! ${lobby.players.length} players, ${entryFeeTon} TON entry`);
+
+  // Schedule race end
+  setTimeout(() => endRace(entryFeeTon), RACE_DURATION_SECONDS * 1000);
+}
+
+// ============================================
+// Helper: End the race and distribute prizes
+// ============================================
+async function endRace(entryFeeTon: number) {
+  const lobby = activeLobbies.get(entryFeeTon);
+  if (!lobby || lobby.status !== 'racing') return;
+
+  lobby.status = 'finished';
+
+  const playerCount = lobby.players.length;
+  const totalPot = entryFeeTon * playerCount;
+  const winnerPrize = totalPot * (WINNER_PERCENTAGE / 100);
+  const conservationShare = totalPot * (CONSERVATION_PERCENTAGE / 100);
+  const businessShare = totalPot * (BUSINESS_PERCENTAGE / 100);
+
+  // Sort by taps (descending)
+  const sorted = [...lobby.players].sort((a, b) => b.taps - a.taps);
+
+  // Record race in database
+  try {
+    await query(`
+      INSERT INTO ton_races (entry_fee_ton, status, player_count, pot_amount_ton, winner_telegram_id, winner_prize_ton, conservation_amount_ton, business_amount_ton, race_started_at, race_ended_at, created_at)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+    `, [entryFeeTon, 'finished', playerCount, totalPot, sorted[0].telegramId, winnerPrize, conservationShare, businessShare, lobby.raceStartedAt, Date.now(), lobby.createdAt]);
+
+    // Record individual results and award mystery boxes
+    for (let i = 0; i < sorted.length; i++) {
+      const player = sorted[i];
+      const position = i + 1;
+      const prizeTon = position === 1 ? winnerPrize : 0;
+      
+      // Mystery box: Top 3 always get one, 4-10 have 20% chance
+      const getMysteryBox = position <= 3 || (position <= 10 && Math.random() < 0.2);
+
+      await query(`
+        INSERT INTO race_results_ton (telegram_id, username, position, taps, prize_ton, mystery_box_awarded, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `, [player.telegramId, player.username, position, player.taps, prizeTon, getMysteryBox, Date.now()]);
+
+      // Award mystery box (record it for the player to claim)
+      if (getMysteryBox) {
+        await query(`
+          INSERT INTO mystery_box_rewards (telegram_id, source, source_id, box_type, created_at, claimed)
+          VALUES ($1, 'race', $2, $3, $4, false)
+        `, [player.telegramId, lobby.id, position <= 3 ? 'rare' : 'common', Date.now()]);
+      }
+    }
+
+    // Update conservation fund
+    await query(`
+      UPDATE conservation_fund 
+      SET total_usd = total_usd + $1, last_updated = $2
+      WHERE id = 1
+    `, [conservationShare * 5, Date.now()]); // Assuming 1 TON ≈ $5 USD
+
+    // Send winner their TON prize
+    const winner = sorted[0];
+    console.log(`🏆 Race winner: ${winner.username} with ${winner.taps} taps! Prize: ${winnerPrize} TON`);
+
+    // Get winner's wallet address
+    const walletResult = await query(`
+      SELECT ton_wallet_address FROM players WHERE telegram_id = $1
+    `, [winner.telegramId]);
+
+    const winnerWallet = walletResult.rows[0]?.ton_wallet_address;
+
+    if (winnerWallet && winnerPrize > 0.01) {
+      // Send TON to winner
+      const txResult = await tonWallet.sendTon(winnerWallet, winnerPrize, `Duck Duck Jeep Race Winner! 🏆`);
+      
+      if (txResult.success) {
+        console.log(`💰 Sent ${winnerPrize} TON to ${winner.username} (${winnerWallet})`);
+        
+        await query(`
+          UPDATE ton_races SET winner_payout_tx = $1, winner_payout_sent = true WHERE id = $2
+        `, [txResult.txHash, lobby.id]);
+      } else {
+        console.error(`Failed to send prize to winner: ${txResult.error}`);
+      }
+    } else if (!winnerWallet) {
+      console.log(`Winner ${winner.username} has no wallet connected - prize held in escrow`);
+    }
+
+  } catch (error) {
+    console.error('Error ending race:', error);
+  }
+
+  // Create new lobby for this tier after 30 seconds
+  setTimeout(() => {
+    const currentLobby = activeLobbies.get(entryFeeTon);
+    if (currentLobby?.id === lobby.id) {
+      activeLobbies.delete(entryFeeTon);
+      getOrCreateLobby(entryFeeTon);
+    }
+  }, 30000);
+}
+
+export default router;

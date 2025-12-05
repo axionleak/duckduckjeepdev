@@ -22,6 +22,7 @@ import luckyWheelRoutes from './routes/luckyWheel.js';
 import achievementsRoutes from './routes/achievements.js';
 import mysteryBoxRoutes from './routes/mysteryBox.js';
 import shareCardsRoutes from './routes/shareCards.js';
+import tonRacingRoutes from './routes/tonRacing.js';
 import { bot, botWebhook, startPolling } from './bot/index.js';
 import { initDatabase } from './db/index.js';
 
@@ -90,6 +91,7 @@ app.use('/api/lucky-wheel', luckyWheelRoutes);
 app.use('/api/achievements', achievementsRoutes);
 app.use('/api/mystery-box', mysteryBoxRoutes);
 app.use('/api/share', shareCardsRoutes);
+app.use('/api/ton-racing', tonRacingRoutes);
 
 // Telegram Bot Webhook (for production)
 if (botWebhook) {
