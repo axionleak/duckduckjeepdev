@@ -409,7 +409,7 @@ router.get('/user/:telegramId', async (req: Request, res: Response) => {
     const { telegramId } = req.params;
     
     const memberResult = await query(`
-      SELECT sm.*, s.name, s.tag, s.logo, s.member_count, s.total_quack
+      SELECT sm.*, s.name, s.tag, s.logo, s.member_count, s.total_quack, s.weekly_quack
       FROM squad_members sm
       JOIN squads s ON s.id = sm.squad_id
       WHERE sm.telegram_id = $1
@@ -430,6 +430,7 @@ router.get('/user/:telegramId', async (req: Request, res: Response) => {
         logo: m.logo,
         memberCount: m.member_count,
         totalQuack: parseInt(m.total_quack) || 0,
+        weeklyQuack: parseInt(m.weekly_quack) || 0,
         myRole: m.role,
         myContribution: parseInt(m.contribution) || 0,
       },

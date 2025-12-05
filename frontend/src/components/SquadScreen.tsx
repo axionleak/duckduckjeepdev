@@ -52,6 +52,7 @@ export function SquadScreen() {
   const [newSquadTag, setNewSquadTag] = useState('');
   const [newSquadLogo, setNewSquadLogo] = useState('🦆');
   const [newSquadPublic, setNewSquadPublic] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   
   const { player } = useGameStore();
 
@@ -130,6 +131,7 @@ export function SquadScreen() {
   const handleCreateSquad = async () => {
     if (!player || !newSquadName || !newSquadTag) return;
     setCreating(true);
+    setErrorMessage(null);
     try {
       const response = await squadsApi.create({
         telegramId: String(player.telegramId),
@@ -143,9 +145,12 @@ export function SquadScreen() {
         setActiveTab('my-squad');
         setNewSquadName('');
         setNewSquadTag('');
+      } else if (response.error) {
+        setErrorMessage(response.error);
       }
     } catch (error) {
       console.error('Failed to create squad:', error);
+      setErrorMessage('Failed to create squad. Please try again.');
     } finally {
       setCreating(false);
     }
@@ -463,6 +468,12 @@ export function SquadScreen() {
                   />
                   Public squad (anyone can join)
                 </label>
+                
+                {errorMessage && (
+                  <div className="bg-red-500/20 border border-red-500 rounded-xl p-3 text-red-400 text-sm">
+                    {errorMessage}
+                  </div>
+                )}
                 
                 <motion.button
                   whileTap={{ scale: 0.95 }}
