@@ -244,12 +244,29 @@ export function LandingPage() {
         ))}
       </motion.div>
 
+      {/* Endangered Species Priority Banner */}
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.85 }}
+        className="w-full max-w-md mt-8 bg-gradient-to-r from-red-900/40 to-orange-900/40 border border-red-500/30 rounded-2xl p-4"
+      >
+        <p className="text-red-400 font-bold text-center mb-2">🚨 Endangered Species First</p>
+        <p className="text-red-200/80 text-sm text-center">
+          At <strong className="text-green-400">$1 Million</strong>, we buy habitat for the 
+          <strong className="text-red-300"> most endangered duck species</strong> on the IUCN Red List.
+        </p>
+        <p className="text-red-300/70 text-xs text-center mt-2 italic">
+          "We work from the top of the endangered list down—the ducks who need the most help, get the most help first." 🦆
+        </p>
+      </motion.div>
+
       {/* Conservation Impact Banner */}
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.9 }}
-        className="w-full max-w-md mt-8 bg-gradient-to-r from-green-900/50 to-emerald-900/50 border border-green-500/30 rounded-2xl p-4 text-center"
+        className="w-full max-w-md mt-4 bg-gradient-to-r from-green-900/50 to-emerald-900/50 border border-green-500/30 rounded-2xl p-4 text-center"
       >
         <p className="text-green-400 font-bold text-lg mb-1">🌳 Real Land. Real Ducks. Real Impact.</p>
         <p className="text-green-200/80 text-sm">

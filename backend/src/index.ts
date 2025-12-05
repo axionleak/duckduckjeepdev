@@ -23,6 +23,7 @@ import achievementsRoutes from './routes/achievements.js';
 import mysteryBoxRoutes from './routes/mysteryBox.js';
 import shareCardsRoutes from './routes/shareCards.js';
 import tonRacingRoutes from './routes/tonRacing.js';
+import tonAdsRoutes from './routes/tonAds.js';
 import { bot, botWebhook, startPolling } from './bot/index.js';
 import { initDatabase } from './db/index.js';
 
@@ -92,6 +93,7 @@ app.use('/api/achievements', achievementsRoutes);
 app.use('/api/mystery-box', mysteryBoxRoutes);
 app.use('/api/share', shareCardsRoutes);
 app.use('/api/ton-racing', tonRacingRoutes);
+app.use('/api/ton-ads', tonAdsRoutes);
 
 // Telegram Bot Webhook (for production)
 if (botWebhook) {

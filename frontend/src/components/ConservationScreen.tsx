@@ -337,6 +337,100 @@ export default function ConservationScreen() {
         </motion.div>
       </div>
 
+      {/* Endangered Species Priority */}
+      <div className="px-4 mb-6">
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.6 }}
+          className="bg-gradient-to-br from-red-50 to-orange-50 border-2 border-red-200 rounded-2xl p-6 shadow-lg"
+        >
+          <h2 className="text-xl font-bold text-red-800 mb-3 flex items-center gap-2">
+            <span className="text-2xl">🚨</span>
+            Endangered First Priority
+          </h2>
+          <p className="text-gray-700 mb-4">
+            When we reach <strong className="text-green-600">$1,000,000</strong>, our first land purchase 
+            will prioritize the <strong>most endangered duck species</strong> on the IUCN Red List.
+          </p>
+          
+          <div className="bg-white/70 rounded-xl p-4 mb-4">
+            <p className="font-semibold text-gray-800 mb-2">🦆 How We Allocate Conservation Funds:</p>
+            <div className="space-y-2 text-sm">
+              <div className="flex items-center gap-2">
+                <span className="w-3 h-3 bg-red-500 rounded-full" />
+                <span className="text-gray-700"><strong>Critically Endangered</strong> - Top Priority</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="w-3 h-3 bg-orange-500 rounded-full" />
+                <span className="text-gray-700"><strong>Endangered</strong> - High Priority</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="w-3 h-3 bg-yellow-500 rounded-full" />
+                <span className="text-gray-700"><strong>Vulnerable</strong> - Priority Support</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="w-3 h-3 bg-blue-500 rounded-full" />
+                <span className="text-gray-700"><strong>Near Threatened</strong> - Preventive Care</span>
+              </div>
+            </div>
+          </div>
+
+          <p className="text-gray-600 text-sm italic">
+            "We work from the top of the endangered list down—the ducks who need the most help, 
+            get the most help first." 🦆❤️
+          </p>
+        </motion.div>
+      </div>
+
+      {/* Currently Most Endangered Ducks */}
+      <div className="px-4 mb-6">
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.7 }}
+          className="bg-gradient-to-br from-gray-800 to-gray-900 rounded-2xl p-6 shadow-lg"
+        >
+          <h2 className="text-lg font-bold text-white mb-3 flex items-center gap-2">
+            <span className="text-xl">🔴</span>
+            Critically Endangered Ducks We're Fighting For
+          </h2>
+          <div className="space-y-3">
+            <div className="bg-white/10 rounded-xl p-3 flex items-center gap-3">
+              <span className="text-3xl">🦆</span>
+              <div>
+                <p className="font-semibold text-white">Madagascar Pochard</p>
+                <p className="text-red-300 text-xs">~100 individuals left in the wild</p>
+              </div>
+            </div>
+            <div className="bg-white/10 rounded-xl p-3 flex items-center gap-3">
+              <span className="text-3xl">🦆</span>
+              <div>
+                <p className="font-semibold text-white">Brazilian Merganser</p>
+                <p className="text-red-300 text-xs">~250 individuals remaining</p>
+              </div>
+            </div>
+            <div className="bg-white/10 rounded-xl p-3 flex items-center gap-3">
+              <span className="text-3xl">🦆</span>
+              <div>
+                <p className="font-semibold text-white">White-headed Duck</p>
+                <p className="text-orange-300 text-xs">Endangered - declining population</p>
+              </div>
+            </div>
+            <div className="bg-white/10 rounded-xl p-3 flex items-center gap-3">
+              <span className="text-3xl">🦆</span>
+              <div>
+                <p className="font-semibold text-white">Laysan Duck</p>
+                <p className="text-orange-300 text-xs">Critically Endangered - restricted to Hawaii</p>
+              </div>
+            </div>
+          </div>
+          <p className="text-gray-400 text-xs text-center mt-4">
+            Source: IUCN Red List of Threatened Species
+          </p>
+        </motion.div>
+      </div>
+
       {/* CTA */}
       <div className="px-4">
         <motion.div

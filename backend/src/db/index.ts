@@ -602,6 +602,31 @@ export async function initDatabase(): Promise<void> {
     await client.query(`CREATE INDEX IF NOT EXISTS idx_ton_race_entries_race ON ton_race_entries(race_id);`);
     await client.query(`CREATE INDEX IF NOT EXISTS idx_ton_race_entries_telegram ON ton_race_entries(telegram_id);`);
 
+    // Create ad_views table - TON blockchain ad revenue tracking 📺💰
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS ad_views (
+        id SERIAL PRIMARY KEY,
+        telegram_id VARCHAR(50) NOT NULL,
+        ad_type VARCHAR(30) NOT NULL,
+        ad_id VARCHAR(100),
+        watch_duration INT DEFAULT 0,
+        completed BOOLEAN DEFAULT false,
+        quack_reward BIGINT DEFAULT 0,
+        ton_reward DECIMAL(10, 6) DEFAULT 0,
+        created_at BIGINT NOT NULL
+      );
+    `);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_ad_views_telegram ON ad_views(telegram_id);`);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_ad_views_created ON ad_views(created_at);`);
+
+    // Add source column to conservation_contributions if not exists
+    await client.query(`
+      DO $$ 
+      BEGIN 
+        BEGIN ALTER TABLE conservation_contributions ADD COLUMN source VARCHAR(30) DEFAULT 'purchase'; EXCEPTION WHEN duplicate_column THEN NULL; END;
+      END $$;
+    `);
+
     console.log('✅ Database tables initialized');
   } catch (error) {
     console.error('❌ Database initialization error:', error);
