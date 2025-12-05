@@ -49,13 +49,27 @@ function App() {
     // Get Telegram WebApp data if available
     const tg = (window as any).Telegram?.WebApp;
     
-    let telegramId: number | string;
-    let username: string;
+    // Check if we're in Telegram - multiple detection methods
+    const isInTelegram = !!(
+      tg?.initData || 
+      tg?.initDataUnsafe?.user ||
+      window.location.hash.includes('tgWebAppData') ||
+      window.location.search.includes('tgWebAppData')
+    );
     
-    if (tg?.initDataUnsafe?.user) {
+    console.log('🦆 Telegram detection:', { 
+      hasTg: !!tg, 
+      hasInitData: !!tg?.initData,
+      hasUser: !!tg?.initDataUnsafe?.user,
+      isInTelegram 
+    });
+    
+    if (isInTelegram && tg) {
       // Real Telegram Mini App
-      telegramId = tg.initDataUnsafe.user.id;
-      username = tg.initDataUnsafe.user.username || tg.initDataUnsafe.user.first_name || 'Player';
+      const user = tg.initDataUnsafe?.user;
+      const telegramId = user?.id || Date.now(); // Fallback for testing
+      const username = user?.username || user?.first_name || 'Player';
+      
       console.log('🦆 Telegram user:', { telegramId, username });
       
       // Expand the app to full height
