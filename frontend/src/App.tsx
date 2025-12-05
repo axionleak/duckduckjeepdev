@@ -52,7 +52,7 @@ function App() {
       console.log('🦆 Dev mode - using test user');
     }
     
-    initializeGame(telegramId, username);
+    initializeGame(Number(telegramId), username);
   }, [initializeGame]);
 
   // Energy regeneration timer

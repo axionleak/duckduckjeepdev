@@ -50,7 +50,7 @@ export function LeaderboardScreen() {
   const { player } = useGameStore();
   const [activeTab, setActiveTab] = useState<'global' | 'weekly' | 'friends'>('global');
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [_loading, setLoading] = useState(true);
   const [timeLeft, setTimeLeft] = useState({ days: 0, hours: 0, mins: 0, secs: 0 });
   const [showPrizes, setShowPrizes] = useState(false);
   const [userPosition, setUserPosition] = useState(0);

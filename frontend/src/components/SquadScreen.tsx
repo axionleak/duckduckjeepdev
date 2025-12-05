@@ -1,85 +1,156 @@
-// Duck Duck Jeep - Squad/Team Screen
+// Duck Duck Jeep - Squad/Team Screen (Connected to Backend)
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
-  Users, 
-  Trophy, 
-  Crown, 
-  Plus,
-  Search,
-  Star,
-  Zap,
-  Gift,
-  LogOut,
-  Settings,
-  UserPlus
+  Users, Trophy, Crown, Search, Star, LogOut, Loader2
 } from 'lucide-react';
+import { useGameStore } from '../store/gameStore';
+import { squadsApi } from '../api/client';
 
 interface Squad {
   id: string;
   name: string;
   tag: string;
-  logoEmoji: string;
+  logo: string;
   memberCount: number;
-  totalCoins: number;
-  weeklyCoins: number;
-  rank: number;
-  level: number;
+  totalQuack: number;
+  weeklyQuack: number;
+  leaderId?: string;
+  leaderName?: string;
+  isPublic?: boolean;
 }
 
 interface SquadMember {
-visibleId: string;
+  telegramId: string;
   username: string;
-  role: 'owner' | 'admin' | 'member';
+  role: 'leader' | 'officer' | 'member';
   contribution: number;
-  weeklyContribution: number;
+  joinedAt: number;
 }
 
-// Mock user squad data
-const mockUserSquad: Squad & { members: SquadMember[] } = {
-  id: 'squad_123',
-  name: 'Duck Dynasty',
-  tag: 'DDY',
-  logoEmoji: '👑',
-  memberCount: 87,
-  totalCoins: 50000000,
-  weeklyCoins: 12500000,
-  rank: 1,
-  level: 5,
-  members: [
-    { visibleId: '1', username: 'DuckKing', role: 'owner', contribution: 5000000, weeklyContribution: 1250000 },
-    { visibleId: '2', username: 'QuackMaster', role: 'admin', contribution: 3500000, weeklyContribution: 875000 },
-    { visibleId: '3', username: 'You', role: 'member', contribution: 2000000, weeklyContribution: 500000 },
-    { visibleId: '4', username: 'DuckHunter', role: 'member', contribution: 1800000, weeklyContribution: 450000 },
-    { visibleId: '5', username: 'JeepRider', role: 'member', contribution: 1500000, weeklyContribution: 375000 },
-  ],
-};
-
-// Mock top squads
-const mockTopSquads: Squad[] = [
-  { id: '1', name: 'Duck Dynasty', tag: 'DDY', logoEmoji: '👑', memberCount: 87, totalCoins: 50000000, weeklyCoins: 12500000, rank: 1, level: 5 },
-  { id: '2', name: 'Quack Attack', tag: 'QAK', logoEmoji: '⚡', memberCount: 65, totalCoins: 35000000, weeklyCoins: 8750000, rank: 2, level: 4 },
-  { id: '3', name: 'Jeep Legends', tag: 'JLP', logoEmoji: '🚙', memberCount: 54, totalCoins: 28000000, weeklyCoins: 7000000, rank: 3, level: 4 },
-  { id: '4', name: 'TON Ducks', tag: 'TON', logoEmoji: '💎', memberCount: 48, totalCoins: 22000000, weeklyCoins: 5500000, rank: 4, level: 3 },
-  { id: '5', name: 'Duck Squad', tag: 'DSQ', logoEmoji: '🦆', memberCount: 42, totalCoins: 18000000, weeklyCoins: 4500000, rank: 5, level: 3 },
-];
-
-// Weekly prizes for squads
-const SQUAD_PRIZES = [
-  { rank: 1, coins: 10000000, quack: 50000 },
-  { rank: 2, coins: 5000000, quack: 25000 },
-  { rank: 3, coins: 2500000, quack: 10000 },
-  { rank: 5, coins: 1000000, quack: 5000 },
-  { rank: 10, coins: 500000, quack: 2500 },
-];
+interface MySquad extends Squad {
+  myRole: string;
+  myContribution: number;
+  members?: SquadMember[];
+}
 
 export function SquadScreen() {
   const [activeTab, setActiveTab] = useState<'my-squad' | 'browse' | 'create'>('my-squad');
-  const [hasSquad] = useState(true); // Would check from API
+  const [mySquad, setMySquad] = useState<MySquad | null>(null);
+  const [squadMembers, setSquadMembers] = useState<SquadMember[]>([]);
+  const [publicSquads, setPublicSquads] = useState<Squad[]>([]);
+  const [leaderboard, setLeaderboard] = useState<Squad[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [joining, setJoining] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [showMembers, setShowMembers] = useState(false);
+  const [creating, setCreating] = useState(false);
   
+  // Create squad form
+  const [newSquadName, setNewSquadName] = useState('');
+  const [newSquadTag, setNewSquadTag] = useState('');
+  const [newSquadLogo, setNewSquadLogo] = useState('🦆');
+  const [newSquadPublic, setNewSquadPublic] = useState(true);
+  
+  const { player } = useGameStore();
+
+  useEffect(() => {
+    if (player?.telegramId) {
+      fetchData();
+    }
+  }, [player?.telegramId]);
+
+  const fetchData = async () => {
+    if (!player) return;
+    setLoading(true);
+    try {
+      // Fetch user's squad
+      const mySquadRes = await squadsApi.getUserSquad(String(player.telegramId));
+      if (mySquadRes.data?.success && mySquadRes.data.squad) {
+        setMySquad(mySquadRes.data.squad);
+        
+        // Fetch squad details with members
+        const detailRes = await squadsApi.get(mySquadRes.data.squad.id);
+        if (detailRes.data?.success) {
+          setSquadMembers(detailRes.data.members || []);
+        }
+      } else {
+        setMySquad(null);
+      }
+      
+      // Fetch public squads
+      const publicRes = await squadsApi.list(20, 0);
+      if (publicRes.data?.success) {
+        setPublicSquads(publicRes.data.squads);
+      }
+      
+      // Fetch leaderboard
+      const lbRes = await squadsApi.leaderboard();
+      if (lbRes.data?.success) {
+        setLeaderboard(lbRes.data.leaderboard);
+      }
+    } catch (error) {
+      console.error('Failed to fetch squad data:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleJoinSquad = async (squadId: string) => {
+    if (!player || joining) return;
+    setJoining(squadId);
+    try {
+      const response = await squadsApi.join(squadId, String(player.telegramId));
+      if (response.data?.success) {
+        await fetchData();
+        setActiveTab('my-squad');
+      }
+    } catch (error) {
+      console.error('Failed to join squad:', error);
+    } finally {
+      setJoining(null);
+    }
+  };
+
+  const handleLeaveSquad = async () => {
+    if (!player || !mySquad) return;
+    try {
+      const response = await squadsApi.leave(mySquad.id, String(player.telegramId));
+      if (response.data?.success) {
+        setMySquad(null);
+        setSquadMembers([]);
+        await fetchData();
+      }
+    } catch (error) {
+      console.error('Failed to leave squad:', error);
+    }
+  };
+
+  const handleCreateSquad = async () => {
+    if (!player || !newSquadName || !newSquadTag) return;
+    setCreating(true);
+    try {
+      const response = await squadsApi.create({
+        telegramId: String(player.telegramId),
+        name: newSquadName,
+        tag: newSquadTag,
+        logo: newSquadLogo,
+        isPublic: newSquadPublic,
+      });
+      if (response.data?.success) {
+        await fetchData();
+        setActiveTab('my-squad');
+        setNewSquadName('');
+        setNewSquadTag('');
+      }
+    } catch (error) {
+      console.error('Failed to create squad:', error);
+    } finally {
+      setCreating(false);
+    }
+  };
+
   const formatNumber = (num: number): string => {
     if (num >= 1000000000) return (num / 1000000000).toFixed(1) + 'B';
     if (num >= 1000000) return (num / 1000000).toFixed(1) + 'M';
@@ -89,11 +160,24 @@ export function SquadScreen() {
 
   const getRoleBadge = (role: string) => {
     switch (role) {
-      case 'owner': return <Crown className="w-4 h-4 text-yellow-400" />;
-      case 'admin': return <Star className="w-4 h-4 text-purple-400" />;
+      case 'leader': return <Crown className="w-4 h-4 text-yellow-400" />;
+      case 'officer': return <Star className="w-4 h-4 text-purple-400" />;
       default: return null;
     }
   };
+
+  const filteredSquads = publicSquads.filter(s => 
+    s.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    s.tag.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  if (loading) {
+    return (
+      <div className="flex-1 flex items-center justify-center">
+        <Loader2 className="w-8 h-8 animate-spin text-blue-400" />
+      </div>
+    );
+  }
 
   return (
     <div className="flex-1 pb-24 overflow-hidden flex flex-col">
@@ -113,11 +197,9 @@ export function SquadScreen() {
           ].map((tab) => (
             <motion.button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id as any)}
+              onClick={() => setActiveTab(tab.id as typeof activeTab)}
               className={`flex-1 py-2 px-3 rounded-lg text-sm font-medium transition-colors ${
-                activeTab === tab.id
-                  ? 'bg-blue-500 text-white'
-                  : 'text-gray-400 hover:text-white'
+                activeTab === tab.id ? 'bg-blue-500 text-white' : 'text-gray-400 hover:text-white'
               }`}
               whileTap={{ scale: 0.95 }}
             >
@@ -131,7 +213,7 @@ export function SquadScreen() {
         {/* My Squad Tab */}
         {activeTab === 'my-squad' && (
           <div className="space-y-4 py-4">
-            {hasSquad ? (
+            {mySquad ? (
               <>
                 {/* Squad Card */}
                 <motion.div
@@ -140,82 +222,51 @@ export function SquadScreen() {
                   className="bg-gradient-to-br from-blue-600/20 to-purple-600/20 rounded-2xl p-5 border border-blue-500/30"
                 >
                   <div className="flex items-center gap-4 mb-4">
-                    <div className="text-5xl">{mockUserSquad.logoEmoji}</div>
+                    <div className="text-5xl">{mySquad.logo}</div>
                     <div className="flex-1">
                       <div className="flex items-center gap-2">
-                        <h2 className="text-xl font-bold text-white">{mockUserSquad.name}</h2>
+                        <h2 className="text-xl font-bold text-white">{mySquad.name}</h2>
                         <span className="bg-blue-500/30 text-blue-400 text-xs px-2 py-0.5 rounded-full">
-                          [{mockUserSquad.tag}]
+                          [{mySquad.tag}]
                         </span>
                       </div>
-                      <div className="flex items-center gap-3 mt-1 text-sm text-gray-400">
-                        <span className="flex items-center gap-1">
-                          <Users className="w-4 h-4" />
-                          {mockUserSquad.memberCount}/100
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <Star className="w-4 h-4 text-yellow-400" />
-                          Level {mockUserSquad.level}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="text-center">
-                      <div className="text-2xl font-bold text-yellow-400">#{mockUserSquad.rank}</div>
-                      <p className="text-xs text-gray-400">Global</p>
+                      <p className="text-gray-400 text-sm">{mySquad.memberCount} members</p>
+                      <p className="text-yellow-400 text-sm">Your role: {mySquad.myRole}</p>
                     </div>
                   </div>
                   
                   {/* Stats */}
-                  <div className="grid grid-cols-2 gap-3 mb-4">
-                    <div className="bg-gray-800/50 rounded-xl p-3">
-                      <p className="text-gray-400 text-xs mb-1">Total Coins</p>
-                      <p className="text-xl font-bold text-white">{formatNumber(mockUserSquad.totalCoins)}</p>
+                  <div className="grid grid-cols-3 gap-3 mb-4">
+                    <div className="bg-gray-800/50 rounded-xl p-3 text-center">
+                      <p className="text-xl font-bold text-yellow-400">{formatNumber(mySquad.totalQuack)}</p>
+                      <p className="text-xs text-gray-400">Total $QUACK</p>
                     </div>
-                    <div className="bg-gray-800/50 rounded-xl p-3">
-                      <p className="text-gray-400 text-xs mb-1">This Week</p>
-                      <p className="text-xl font-bold text-green-400">+{formatNumber(mockUserSquad.weeklyCoins)}</p>
+                    <div className="bg-gray-800/50 rounded-xl p-3 text-center">
+                      <p className="text-xl font-bold text-green-400">{formatNumber(mySquad.weeklyQuack)}</p>
+                      <p className="text-xs text-gray-400">This Week</p>
+                    </div>
+                    <div className="bg-gray-800/50 rounded-xl p-3 text-center">
+                      <p className="text-xl font-bold text-purple-400">{formatNumber(mySquad.myContribution)}</p>
+                      <p className="text-xs text-gray-400">Your Contrib</p>
                     </div>
                   </div>
                   
-                  {/* Weekly Prize */}
-                  {mockUserSquad.rank <= 10 && (
-                    <div className="bg-gradient-to-r from-yellow-500/20 to-orange-500/20 rounded-xl p-3 flex items-center justify-between border border-yellow-500/30">
-                      <div className="flex items-center gap-2">
-                        <Gift className="w-5 h-5 text-yellow-400" />
-                        <span className="text-white font-medium">Weekly Prize</span>
-                      </div>
-                      <div className="text-right">
-                        <p className="text-yellow-400 font-bold">
-                          {formatNumber(SQUAD_PRIZES.find(p => mockUserSquad.rank <= p.rank)?.coins || 0)}
-                        </p>
-                        <p className="text-purple-400 text-xs">
-                          +{formatNumber(SQUAD_PRIZES.find(p => mockUserSquad.rank <= p.rank)?.quack || 0)} $QUACK
-                        </p>
-                      </div>
-                    </div>
-                  )}
-                  
                   {/* Actions */}
-                  <div className="flex gap-2 mt-4">
+                  <div className="flex gap-2">
                     <motion.button
-                      onClick={() => setShowMembers(!showMembers)}
-                      className="flex-1 bg-blue-500 text-white py-2 rounded-xl font-medium flex items-center justify-center gap-2"
                       whileTap={{ scale: 0.95 }}
+                      onClick={() => setShowMembers(!showMembers)}
+                      className="flex-1 bg-blue-500/20 text-blue-400 py-2 rounded-xl flex items-center justify-center gap-2"
                     >
                       <Users className="w-4 h-4" />
                       Members
                     </motion.button>
                     <motion.button
-                      className="bg-gray-700 text-white p-2 rounded-xl"
                       whileTap={{ scale: 0.95 }}
+                      onClick={handleLeaveSquad}
+                      className="bg-red-500/20 text-red-400 px-4 py-2 rounded-xl flex items-center gap-2"
                     >
-                      <UserPlus className="w-5 h-5" />
-                    </motion.button>
-                    <motion.button
-                      className="bg-gray-700 text-white p-2 rounded-xl"
-                      whileTap={{ scale: 0.95 }}
-                    >
-                      <Settings className="w-5 h-5" />
+                      <LogOut className="w-4 h-4" />
                     </motion.button>
                   </div>
                 </motion.div>
@@ -229,101 +280,73 @@ export function SquadScreen() {
                       exit={{ opacity: 0, height: 0 }}
                       className="space-y-2"
                     >
-                      <h3 className="text-white font-bold flex items-center gap-2">
-                        <Trophy className="w-5 h-5 text-yellow-400" />
-                        Top Contributors This Week
-                      </h3>
-                      {mockUserSquad.members.map((member, index) => (
-                        <motion.div
-                          key={member.visibleId}
-                          initial={{ opacity: 0, x: -20 }}
-                          animate={{ opacity: 1, x: 0 }}
-                          transition={{ delay: index * 0.05 }}
-                          className={`bg-gray-800/80 rounded-xl p-3 flex items-center gap-3 ${
-                            member.username === 'You' ? 'ring-2 ring-yellow-400' : ''
-                          }`}
-                        >
-                          <div className="w-8 text-center font-bold text-gray-400">
-                            #{index + 1}
-                          </div>
-                          <div className="w-10 h-10 bg-gray-700 rounded-full flex items-center justify-center text-lg">
-                            🦆
-                          </div>
+                      <h3 className="text-white font-bold">Squad Members</h3>
+                      {squadMembers.map((member, idx) => (
+                        <div key={member.telegramId} className="bg-gray-800/50 rounded-xl p-3 flex items-center gap-3">
+                          <span className="text-gray-500 w-6">#{idx + 1}</span>
                           <div className="flex-1">
                             <div className="flex items-center gap-2">
-                              <span className={`font-medium ${member.username === 'You' ? 'text-yellow-400' : 'text-white'}`}>
-                                {member.username}
-                              </span>
+                              <span className="text-white font-medium">{member.username}</span>
                               {getRoleBadge(member.role)}
                             </div>
-                            <p className="text-xs text-gray-400">
-                              Total: {formatNumber(member.contribution)}
-                            </p>
                           </div>
-                          <div className="text-right">
-                            <p className="text-green-400 font-bold">+{formatNumber(member.weeklyContribution)}</p>
-                            <p className="text-xs text-gray-400">this week</p>
-                          </div>
-                        </motion.div>
+                          <span className="text-yellow-400 font-bold">{formatNumber(member.contribution)}</span>
+                        </div>
                       ))}
                     </motion.div>
                   )}
                 </AnimatePresence>
-                
-                {/* Your Contribution */}
-                <div className="bg-gray-800/50 rounded-xl p-4">
-                  <h3 className="text-white font-bold mb-3 flex items-center gap-2">
-                    <Zap className="w-5 h-5 text-yellow-400" />
-                    Your Contribution
-                  </h3>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="bg-gray-700/50 rounded-lg p-3 text-center">
-                      <p className="text-2xl font-bold text-white">
-                        {formatNumber(mockUserSquad.members.find(m => m.username === 'You')?.contribution || 0)}
-                      </p>
-                      <p className="text-xs text-gray-400">Total Contribution</p>
-                    </div>
-                    <div className="bg-gray-700/50 rounded-lg p-3 text-center">
-                      <p className="text-2xl font-bold text-green-400">
-                        +{formatNumber(mockUserSquad.members.find(m => m.username === 'You')?.weeklyContribution || 0)}
-                      </p>
-                      <p className="text-xs text-gray-400">This Week</p>
-                    </div>
-                  </div>
-                  <p className="text-center text-gray-500 text-xs mt-3">
-                    Every coin you earn contributes to your squad!
-                  </p>
-                </div>
-                
-                {/* Leave Squad */}
-                <motion.button
-                  className="w-full bg-red-500/20 text-red-400 py-3 rounded-xl font-medium flex items-center justify-center gap-2 border border-red-500/30"
-                  whileTap={{ scale: 0.98 }}
-                >
-                  <LogOut className="w-5 h-5" />
-                  Leave Squad
-                </motion.button>
               </>
             ) : (
               <div className="text-center py-12">
-                <div className="text-6xl mb-4">🦆</div>
-                <h2 className="text-xl font-bold text-white mb-2">No Squad Yet</h2>
-                <p className="text-gray-400 mb-6">Join or create a squad to compete with friends!</p>
+                <Users className="w-16 h-16 text-gray-600 mx-auto mb-4" />
+                <h3 className="text-xl font-bold text-white mb-2">No Squad Yet</h3>
+                <p className="text-gray-400 mb-6">Join a squad or create your own!</p>
                 <div className="flex gap-3 justify-center">
                   <motion.button
-                    onClick={() => setActiveTab('browse')}
-                    className="bg-blue-500 text-white px-6 py-3 rounded-xl font-medium"
                     whileTap={{ scale: 0.95 }}
+                    onClick={() => setActiveTab('browse')}
+                    className="bg-blue-500 text-white px-6 py-3 rounded-xl font-bold"
                   >
                     Browse Squads
                   </motion.button>
                   <motion.button
-                    onClick={() => setActiveTab('create')}
-                    className="bg-gray-700 text-white px-6 py-3 rounded-xl font-medium"
                     whileTap={{ scale: 0.95 }}
+                    onClick={() => setActiveTab('create')}
+                    className="bg-purple-500 text-white px-6 py-3 rounded-xl font-bold"
                   >
                     Create Squad
                   </motion.button>
+                </div>
+              </div>
+            )}
+            
+            {/* Leaderboard */}
+            {leaderboard.length > 0 && (
+              <div className="mt-6">
+                <h3 className="text-white font-bold mb-3 flex items-center gap-2">
+                  <Trophy className="w-5 h-5 text-yellow-400" />
+                  Top Squads
+                </h3>
+                <div className="space-y-2">
+                  {leaderboard.slice(0, 5).map((squad, idx) => (
+                    <div key={squad.id} className="bg-gray-800/50 rounded-xl p-3 flex items-center gap-3">
+                      <span className={`w-8 h-8 rounded-full flex items-center justify-center font-bold ${
+                        idx === 0 ? 'bg-yellow-500 text-black' :
+                        idx === 1 ? 'bg-gray-400 text-black' :
+                        idx === 2 ? 'bg-orange-600 text-white' :
+                        'bg-gray-700 text-gray-400'
+                      }`}>
+                        {idx + 1}
+                      </span>
+                      <span className="text-2xl">{squad.logo}</span>
+                      <div className="flex-1">
+                        <p className="text-white font-medium">{squad.name}</p>
+                        <p className="text-gray-400 text-xs">{squad.memberCount} members</p>
+                      </div>
+                      <span className="text-yellow-400 font-bold">{formatNumber(squad.totalQuack)}</span>
+                    </div>
+                  ))}
                 </div>
               </div>
             )}
@@ -332,7 +355,7 @@ export function SquadScreen() {
         
         {/* Browse Tab */}
         {activeTab === 'browse' && (
-          <div className="space-y-4 py-4">
+          <div className="py-4 space-y-4">
             {/* Search */}
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
@@ -341,146 +364,132 @@ export function SquadScreen() {
                 placeholder="Search squads..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full bg-gray-800 text-white pl-10 pr-4 py-3 rounded-xl border border-gray-700 focus:border-blue-500 focus:outline-none"
+                className="w-full bg-gray-800 text-white pl-10 pr-4 py-3 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
             
-            {/* Top Squads */}
-            <h3 className="text-white font-bold flex items-center gap-2">
-              <Trophy className="w-5 h-5 text-yellow-400" />
-              Top Squads
-            </h3>
-            
-            <div className="space-y-2">
-              {mockTopSquads.map((squad, index) => (
+            {/* Squad List */}
+            <div className="space-y-3">
+              {filteredSquads.length > 0 ? filteredSquads.map((squad) => (
                 <motion.div
                   key={squad.id}
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: index * 0.05 }}
-                  className={`bg-gray-800/80 rounded-xl p-4 flex items-center gap-3 border ${
-                    index === 0 ? 'border-yellow-500/50' : 
-                    index === 1 ? 'border-gray-400/50' :
-                    index === 2 ? 'border-amber-600/50' : 'border-gray-700'
-                  }`}
+                  className="bg-gray-800/50 rounded-xl p-4 flex items-center gap-3"
                 >
-                  <div className="w-10 text-center">
-                    {index < 3 ? (
-                      <span className="text-2xl">{['🥇', '🥈', '🥉'][index]}</span>
-                    ) : (
-                      <span className="text-gray-400 font-bold">#{squad.rank}</span>
-                    )}
-                  </div>
-                  
-                  <div className="text-3xl">{squad.logoEmoji}</div>
-                  
+                  <span className="text-3xl">{squad.logo}</span>
                   <div className="flex-1">
                     <div className="flex items-center gap-2">
-                      <span className="font-bold text-white">{squad.name}</span>
-                      <span className="text-xs text-gray-400">[{squad.tag}]</span>
+                      <h3 className="text-white font-medium">{squad.name}</h3>
+                      <span className="text-gray-500 text-xs">[{squad.tag}]</span>
                     </div>
-                    <div className="flex items-center gap-3 text-xs text-gray-400">
-                      <span>{squad.memberCount}/100 members</span>
-                      <span>Lvl {squad.level}</span>
-                    </div>
+                    <p className="text-gray-400 text-sm">{squad.memberCount} members • {formatNumber(squad.totalQuack)} $QUACK</p>
                   </div>
-                  
-                  <div className="text-right">
-                    <p className="text-yellow-400 font-bold">{formatNumber(squad.weeklyCoins)}</p>
-                    <p className="text-xs text-gray-400">this week</p>
-                  </div>
-                  
                   <motion.button
-                    className="bg-blue-500 text-white px-4 py-2 rounded-lg text-sm font-medium"
                     whileTap={{ scale: 0.95 }}
+                    onClick={() => handleJoinSquad(squad.id)}
+                    disabled={!!mySquad || joining === squad.id}
+                    className={`px-4 py-2 rounded-xl font-bold text-sm ${
+                      mySquad ? 'bg-gray-600 text-gray-400' :
+                      joining === squad.id ? 'bg-gray-600 text-gray-400' :
+                      'bg-blue-500 text-white'
+                    }`}
                   >
-                    Join
+                    {joining === squad.id ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : mySquad ? 'In Squad' : 'Join'}
                   </motion.button>
                 </motion.div>
-              ))}
+              )) : (
+                <p className="text-center text-gray-500 py-8">No squads found</p>
+              )}
             </div>
           </div>
         )}
         
         {/* Create Tab */}
         {activeTab === 'create' && (
-          <div className="space-y-4 py-4">
-            <div className="bg-gradient-to-br from-blue-600/20 to-purple-600/20 rounded-2xl p-6 border border-blue-500/30">
-              <h2 className="text-xl font-bold text-white mb-4 flex items-center gap-2">
-                <Plus className="w-6 h-6 text-blue-400" />
-                Create New Squad
-              </h2>
-              
-              <div className="space-y-4">
-                <div>
-                  <label className="text-gray-400 text-sm mb-1 block">Squad Name</label>
+          <div className="py-4 space-y-4">
+            {mySquad ? (
+              <div className="text-center py-12">
+                <p className="text-gray-400">You must leave your current squad before creating a new one.</p>
+              </div>
+            ) : (
+              <>
+                <div className="text-center mb-6">
+                  <span className="text-6xl">{newSquadLogo}</span>
+                </div>
+                
+                {/* Logo Picker */}
+                <div className="flex flex-wrap gap-2 justify-center mb-4">
+                  {['🦆', '🚙', '👑', '⚡', '💎', '🔥', '🎯', '🏆', '⭐', '🌟'].map((emoji) => (
+                    <motion.button
+                      key={emoji}
+                      whileTap={{ scale: 0.9 }}
+                      onClick={() => setNewSquadLogo(emoji)}
+                      className={`w-12 h-12 rounded-xl text-2xl ${
+                        newSquadLogo === emoji ? 'bg-blue-500' : 'bg-gray-800'
+                      }`}
+                    >
+                      {emoji}
+                    </motion.button>
+                  ))}
+                </div>
+                
+                <input
+                  type="text"
+                  placeholder="Squad Name"
+                  value={newSquadName}
+                  onChange={(e) => setNewSquadName(e.target.value)}
+                  maxLength={30}
+                  className="w-full bg-gray-800 text-white px-4 py-3 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                
+                <input
+                  type="text"
+                  placeholder="Tag (3-5 letters)"
+                  value={newSquadTag}
+                  onChange={(e) => setNewSquadTag(e.target.value.toUpperCase())}
+                  maxLength={5}
+                  className="w-full bg-gray-800 text-white px-4 py-3 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                
+                <label className="flex items-center gap-3 text-white">
                   <input
-                    type="text"
-                    placeholder="Enter squad name..."
-                    className="w-full bg-gray-800 text-white px-4 py-3 rounded-xl border border-gray-700 focus:border-blue-500 focus:outline-none"
-                    maxLength={30}
+                    type="checkbox"
+                    checked={newSquadPublic}
+                    onChange={(e) => setNewSquadPublic(e.target.checked)}
+                    className="w-5 h-5 rounded"
                   />
-                </div>
-                
-                <div>
-                  <label className="text-gray-400 text-sm mb-1 block">Squad Tag (2-6 characters)</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. DDJ"
-                    className="w-full bg-gray-800 text-white px-4 py-3 rounded-xl border border-gray-700 focus:border-blue-500 focus:outline-none uppercase"
-                    maxLength={6}
-                  />
-                </div>
-                
-                <div>
-                  <label className="text-gray-400 text-sm mb-1 block">Squad Emoji</label>
-                  <div className="grid grid-cols-6 gap-2">
-                    {['🦆', '👑', '⚡', '🔥', '💎', '🚀', '🌟', '🎯', '🏆', '💪', '🎮', '🦅'].map((emoji) => (
-                      <motion.button
-                        key={emoji}
-                        className="bg-gray-800 text-2xl p-3 rounded-xl border border-gray-700 hover:border-blue-500"
-                        whileTap={{ scale: 0.9 }}
-                      >
-                        {emoji}
-                      </motion.button>
-                    ))}
-                  </div>
-                </div>
-                
-                <div>
-                  <label className="text-gray-400 text-sm mb-1 block">Description (optional)</label>
-                  <textarea
-                    placeholder="Tell us about your squad..."
-                    className="w-full bg-gray-800 text-white px-4 py-3 rounded-xl border border-gray-700 focus:border-blue-500 focus:outline-none resize-none"
-                    rows={3}
-                  />
-                </div>
-                
-                <div className="flex items-center justify-between bg-gray-800/50 rounded-xl p-4">
-                  <div>
-                    <p className="text-white font-medium">Public Squad</p>
-                    <p className="text-gray-400 text-xs">Anyone can join</p>
-                  </div>
-                  <div className="w-12 h-6 bg-blue-500 rounded-full relative cursor-pointer">
-                    <div className="absolute right-1 top-1 w-4 h-4 bg-white rounded-full" />
-                  </div>
-                </div>
+                  Public squad (anyone can join)
+                </label>
                 
                 <motion.button
-                  className="w-full bg-gradient-to-r from-blue-500 to-purple-500 text-white py-4 rounded-xl font-bold text-lg"
-                  whileTap={{ scale: 0.98 }}
+                  whileTap={{ scale: 0.95 }}
+                  onClick={handleCreateSquad}
+                  disabled={!newSquadName || newSquadTag.length < 3 || creating}
+                  className={`w-full py-4 rounded-xl font-bold text-lg ${
+                    !newSquadName || newSquadTag.length < 3 ? 'bg-gray-600 text-gray-400' :
+                    creating ? 'bg-gray-600 text-gray-400' :
+                    'bg-gradient-to-r from-blue-500 to-purple-500 text-white'
+                  }`}
                 >
-                  Create Squad 🦆
+                  {creating ? (
+                    <span className="flex items-center justify-center gap-2">
+                      <Loader2 className="w-5 h-5 animate-spin" />
+                      Creating...
+                    </span>
+                  ) : (
+                    'Create Squad'
+                  )}
                 </motion.button>
-                
-                <p className="text-center text-gray-500 text-xs">
-                  Creating a squad is free! Invite friends to compete together.
-                </p>
-              </div>
-            </div>
+              </>
+            )}
           </div>
         )}
       </div>
     </div>
   );
 }
+
+export default SquadScreen;

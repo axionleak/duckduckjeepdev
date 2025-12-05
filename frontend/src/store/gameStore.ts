@@ -6,7 +6,7 @@ import type { Player, Duck, Jeep, Track, TapResult } from '../types/game';
 import { DUCKS } from '../data/ducks';
 import { TRACKS } from '../data/tracks';
 import { DEFAULT_JEEP, calculateTapMultiplier } from '../data/jeeps';
-import { playerApi } from '../api/client';
+import { playerApi, tasksApi, gameApi } from '../api/client';
 
 const MAX_ENERGY = 1000;
 const ENERGY_REGEN_RATE = 1; // per second
@@ -253,6 +253,14 @@ export const useGameStore = create<GameStore>()(
           lastTapTime: now,
         });
 
+        // Sync tap progress for daily tasks (debounced - every 10 taps)
+        if (newCombo % 10 === 0) {
+          tasksApi.updateProgress('daily_tap_100', String(player.telegramId), 10).catch(() => {});
+          tasksApi.updateProgress('daily_tap_500', String(player.telegramId), 10).catch(() => {});
+          // Also sync with game backend
+          gameApi.tap(String(player.telegramId), 10).catch(() => {});
+        }
+
         return result;
       },
 
@@ -339,6 +347,12 @@ export const useGameStore = create<GameStore>()(
           player: { ...player, quackBalance: player.quackBalance - cost },
         });
 
+        // Sync with backend
+        playerApi.update(String(player.telegramId), { 
+          quackBalance: player.quackBalance - cost,
+          unlockedDucks: newDucks.filter(d => d.unlocked).map(d => d.id)
+        }).catch(() => {});
+
         return true;
       },
 
@@ -363,6 +377,12 @@ export const useGameStore = create<GameStore>()(
           tracks: newTracks,
           player: { ...player, quackBalance: player.quackBalance - cost },
         });
+
+        // Sync with backend
+        playerApi.update(String(player.telegramId), { 
+          quackBalance: player.quackBalance - cost,
+          unlockedTracks: newTracks.filter(t => t.unlocked).map(t => t.id)
+        }).catch(() => {});
 
         return true;
       },
@@ -402,6 +422,12 @@ export const useGameStore = create<GameStore>()(
           },
         });
 
+        // Sync with backend
+        playerApi.update(String(player.telegramId), { 
+          quackBalance: player.quackBalance - cost,
+          passiveIncomeRate: newPassiveRate
+        }).catch(() => {});
+
         return true;
       },
 
@@ -419,10 +445,17 @@ export const useGameStore = create<GameStore>()(
         
         if (player.quackBalance < cost) return false;
 
+        const newJeep = { ...jeep, [stat]: currentLevel + 1 };
         set({
-          jeep: { ...jeep, [stat]: currentLevel + 1 },
+          jeep: newJeep,
           player: { ...player, quackBalance: player.quackBalance - cost },
         });
+
+        // Sync with backend
+        playerApi.update(String(player.telegramId), { 
+          quackBalance: player.quackBalance - cost,
+          jeepUpgrades: newJeep
+        }).catch(() => {});
 
         return true;
       },
@@ -443,10 +476,17 @@ export const useGameStore = create<GameStore>()(
         
         if (player.quackBalance < cost) return false;
 
+        const newJeep = { ...jeep, [accessory]: true };
         set({
-          jeep: { ...jeep, [accessory]: true },
+          jeep: newJeep,
           player: { ...player, quackBalance: player.quackBalance - cost },
         });
+
+        // Sync with backend
+        playerApi.update(String(player.telegramId), { 
+          quackBalance: player.quackBalance - cost,
+          jeepAccessories: newJeep
+        }).catch(() => {});
 
         return true;
       },

@@ -188,9 +188,176 @@ export const leaderboardApi = {
   },
 };
 
+// Tasks API
+export const tasksApi = {
+  getAll: async (telegramId: string) => {
+    return apiCall<{
+      success: boolean;
+      tasks: {
+        daily: any[];
+        social: any[];
+        referral: any[];
+        achievement: any[];
+      };
+      nextDailyReset: number;
+    }>(`/tasks/${telegramId}`);
+  },
+
+  claim: async (taskId: string, telegramId: string) => {
+    return apiCall<{
+      success: boolean;
+      reward: number;
+      rewardType: string;
+      message: string;
+    }>(`/tasks/${taskId}/claim`, {
+      method: 'POST',
+      body: JSON.stringify({ telegramId }),
+    });
+  },
+
+  updateProgress: async (taskId: string, telegramId: string, amount: number = 1) => {
+    return apiCall<{
+      success: boolean;
+      progress: number;
+      target: number;
+      completed: boolean;
+      canClaim: boolean;
+    }>(`/tasks/${taskId}/progress`, {
+      method: 'POST',
+      body: JSON.stringify({ telegramId, amount }),
+    });
+  },
+};
+
+// Squads API
+export const squadsApi = {
+  list: async (limit = 20, offset = 0) => {
+    return apiCall<{
+      success: boolean;
+      squads: any[];
+      total: number;
+    }>(`/squads?limit=${limit}&offset=${offset}`);
+  },
+
+  get: async (squadId: string) => {
+    return apiCall<{
+      success: boolean;
+      squad: any;
+      members: any[];
+    }>(`/squads/${squadId}`);
+  },
+
+  getUserSquad: async (telegramId: string) => {
+    return apiCall<{
+      success: boolean;
+      squad: any | null;
+    }>(`/squads/user/${telegramId}`);
+  },
+
+  create: async (data: { telegramId: string; name: string; tag: string; description?: string; logo?: string; isPublic?: boolean }) => {
+    return apiCall<{
+      success: boolean;
+      squad: any;
+    }>('/squads', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
+  join: async (squadId: string, telegramId: string, inviteCode?: string) => {
+    return apiCall<{
+      success: boolean;
+      message: string;
+    }>(`/squads/${squadId}/join`, {
+      method: 'POST',
+      body: JSON.stringify({ telegramId, inviteCode }),
+    });
+  },
+
+  leave: async (squadId: string, telegramId: string) => {
+    return apiCall<{
+      success: boolean;
+      message: string;
+    }>(`/squads/${squadId}/leave`, {
+      method: 'POST',
+      body: JSON.stringify({ telegramId }),
+    });
+  },
+
+  leaderboard: async () => {
+    return apiCall<{
+      success: boolean;
+      leaderboard: any[];
+    }>('/squads/leaderboard/global');
+  },
+};
+
+// Unlocks/Purchases API
+export const unlocksApi = {
+  unlockDuck: async (telegramId: string, duckId: string) => {
+    return apiCall<{
+      success: boolean;
+      cost: number;
+      newBalance: number;
+    }>('/game/unlock', {
+      method: 'POST',
+      body: JSON.stringify({ telegramId, type: 'duck', itemId: duckId }),
+    });
+  },
+
+  unlockTrack: async (telegramId: string, trackId: string) => {
+    return apiCall<{
+      success: boolean;
+      cost: number;
+      newBalance: number;
+    }>('/game/unlock', {
+      method: 'POST',
+      body: JSON.stringify({ telegramId, type: 'track', itemId: trackId }),
+    });
+  },
+
+  upgradeJeep: async (telegramId: string, stat: string) => {
+    return apiCall<{
+      success: boolean;
+      cost: number;
+      newBalance: number;
+      newLevel: number;
+    }>('/game/upgrade', {
+      method: 'POST',
+      body: JSON.stringify({ telegramId, upgradeType: 'jeep', stat }),
+    });
+  },
+
+  buyAccessory: async (telegramId: string, accessory: string) => {
+    return apiCall<{
+      success: boolean;
+      cost: number;
+      newBalance: number;
+    }>('/game/upgrade', {
+      method: 'POST',
+      body: JSON.stringify({ telegramId, upgradeType: 'accessory', accessory }),
+    });
+  },
+
+  upgradeDuck: async (telegramId: string, duckId: string, stat: string) => {
+    return apiCall<{
+      success: boolean;
+      cost: number;
+      newBalance: number;
+      newLevel: number;
+    }>('/game/upgrade', {
+      method: 'POST',
+      body: JSON.stringify({ telegramId, upgradeType: 'duck', duckId, stat }),
+    });
+  },
+};
+
 export default {
   player: playerApi,
   game: gameApi,
   referral: referralApi,
   leaderboard: leaderboardApi,
+  tasks: tasksApi,
+  squads: squadsApi,
+  unlocks: unlocksApi,
 };
