@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Environment files - NEVER COMMIT THESE
+.env
+.env.local
+.env.*.local
+*.env
+
+# Build output
+dist/
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo

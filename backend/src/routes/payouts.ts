@@ -10,7 +10,7 @@ import tonWallet, { isInstantPayoutEnabled } from '../services/tonWallet.js';
 const router = Router();
 
 // Bot owner Telegram ID - only this user can approve payouts
-const BOT_OWNER_TELEGRAM_ID = process.env.BOT_OWNER_ID || '123456789';
+const BOT_OWNER_TELEGRAM_ID = process.env.BOT_OWNER_ID || '7306041271';
 
 // Helper to verify bot owner
 const verifyBotOwner = (telegramId: string | undefined): boolean => {

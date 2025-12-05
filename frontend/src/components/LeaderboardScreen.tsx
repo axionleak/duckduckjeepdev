@@ -41,7 +41,7 @@ const RECOGNITION_TIERS: Prize[] = [
   { rank: 100, badge: '✨', title: 'Top 100' },
 ];
 
-// Mock leaderboard data - will be replaced with API call
+// API endpoint for leaderboard data
 const API_URL = import.meta.env.VITE_API_URL || 'https://duckduckjeep-api-8e2278289f0b.herokuapp.com/api';
 
 export function LeaderboardScreen() {
