@@ -2,9 +2,44 @@
 // Payout Routes for Duck Duck Jeep
 // Weekly payout distribution from the 30% revenue pool
 // Payouts scheduled for Monday at 12:01 AM UTC
+// NOW WITH INSTANT TON PAYOUTS!
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
 const index_js_1 = require("../db/index.js");
+const tonWallet_js_1 = __importStar(require("../services/tonWallet.js"));
 const router = (0, express_1.Router)();
 // Bot owner Telegram ID - only this user can approve payouts
 const BOT_OWNER_TELEGRAM_ID = process.env.BOT_OWNER_ID || '123456789';
@@ -453,12 +488,50 @@ router.post('/approve', async (req, res) => {
         if (payoutsResult.rows.length === 0) {
             return res.status(400).json({ error: 'No payouts found in batch' });
         }
-        // Process each payout
+        // Check if instant payouts are enabled
+        const instantPayoutsEnabled = (0, tonWallet_js_1.isInstantPayoutEnabled)();
+        console.log(`💰 Processing batch #${batchId} with ${payoutsResult.rows.length} payouts (Instant: ${instantPayoutsEnabled})`);
+        // Process each payout with INSTANT TON TRANSFER
         let totalDistributed = 0;
+        let successfulTransfers = 0;
+        let failedTransfers = 0;
         const processedPayouts = [];
         for (const payout of payoutsResult.rows) {
-            // Update payout status to pending (awaiting TON transfer)
-            await (0, index_js_1.query)(`UPDATE payouts SET status = 'pending', processed_at = $1 WHERE id = $2`, [now, payout.id]);
+            let transferResult = { success: false, txHash: null, tonAmount: null, error: null };
+            // Attempt instant TON transfer if enabled
+            if (instantPayoutsEnabled && payout.ton_wallet_address) {
+                try {
+                    const result = await tonWallet_js_1.default.sendLotteryWinnings(payout.ton_wallet_address, payout.amount_stars, batchId // Use batch ID as reference
+                    );
+                    if (result.success) {
+                        transferResult = {
+                            success: true,
+                            txHash: result.txHash || null,
+                            tonAmount: result.amount || null,
+                            error: null
+                        };
+                        successfulTransfers++;
+                        console.log(`  ✅ Sent ${result.amount} TON to ${payout.telegram_id}`);
+                    }
+                    else {
+                        transferResult.error = result.error || 'Transfer failed';
+                        failedTransfers++;
+                        console.log(`  ❌ Failed for ${payout.telegram_id}: ${result.error}`);
+                    }
+                }
+                catch (e) {
+                    transferResult.error = e.message;
+                    failedTransfers++;
+                    console.log(`  ❌ Exception for ${payout.telegram_id}: ${e.message}`);
+                }
+            }
+            else if (!payout.ton_wallet_address) {
+                transferResult.error = 'No wallet address';
+                failedTransfers++;
+            }
+            // Update payout status based on transfer result
+            const status = transferResult.success ? 'completed' : 'pending';
+            await (0, index_js_1.query)(`UPDATE payouts SET status = $1, processed_at = $2, tx_hash = $3 WHERE id = $4`, [status, now, transferResult.txHash, payout.id]);
             // Update player's total payouts received
             await (0, index_js_1.query)(`UPDATE players SET total_payouts_received = COALESCE(total_payouts_received, 0) + $1 WHERE telegram_id = $2`, [payout.amount_stars, payout.telegram_id]);
             totalDistributed += payout.amount_stars;
@@ -466,6 +539,10 @@ router.post('/approve', async (req, res) => {
                 telegramId: payout.telegram_id,
                 amount: payout.amount_stars,
                 walletAddress: payout.ton_wallet_address,
+                tonSent: transferResult.success,
+                tonAmount: transferResult.tonAmount,
+                txHash: transferResult.txHash,
+                error: transferResult.error,
             });
         }
         // Update payout pool
@@ -474,17 +551,24 @@ router.post('/approve', async (req, res) => {
            total_distributed = total_distributed + $1,
            last_payout_at = $2
        WHERE id = 1`, [totalDistributed, now]);
-        // Mark batch as approved
-        await (0, index_js_1.query)(`UPDATE payout_batches SET status = 'approved', approved_at = $1 WHERE id = $2`, [now, batchId]);
-        console.log(`✅ Payout Approved: Batch #${batchId} - ${totalDistributed}⭐ to ${processedPayouts.length} players`);
+        // Mark batch as approved/completed
+        const batchStatus = failedTransfers === 0 ? 'completed' : 'approved';
+        await (0, index_js_1.query)(`UPDATE payout_batches SET status = $1, approved_at = $2 WHERE id = $3`, [batchStatus, now, batchId]);
+        console.log(`✅ Payout Batch #${batchId}: ${totalDistributed}⭐ | ${successfulTransfers} sent, ${failedTransfers} pending`);
         res.json({
             success: true,
-            message: 'Payout batch approved and processed!',
+            message: instantPayoutsEnabled
+                ? `Payouts approved! ${successfulTransfers} instant TON transfers sent.`
+                : 'Payouts approved! TON transfers pending (wallet not configured).',
             batchId,
             totalDistributed,
             recipientsCount: processedPayouts.length,
+            instantPayouts: {
+                enabled: instantPayoutsEnabled,
+                successful: successfulTransfers,
+                failed: failedTransfers,
+            },
             payouts: processedPayouts,
-            nextStep: 'Payouts are now pending. Execute TON transfers and mark as completed.',
         });
     }
     catch (error) {

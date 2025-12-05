@@ -383,6 +383,7 @@ export async function initDatabase(): Promise<void> {
       BEGIN 
         BEGIN ALTER TABLE payouts ADD COLUMN batch_id INT; EXCEPTION WHEN duplicate_column THEN NULL; END;
         BEGIN ALTER TABLE payouts ALTER COLUMN eligibility_reason TYPE VARCHAR(100); EXCEPTION WHEN others THEN NULL; END;
+        BEGIN ALTER TABLE payouts ADD COLUMN payout_type VARCHAR(20) DEFAULT 'weekly'; EXCEPTION WHEN duplicate_column THEN NULL; END;
       END $$;
     `);
 
