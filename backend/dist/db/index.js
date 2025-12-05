@@ -36,6 +36,10 @@ async function initDatabase() {
         selected_duck_id VARCHAR(50) DEFAULT 'snowbird',
         selected_jeep_id VARCHAR(50) DEFAULT 'starter',
         selected_track_id VARCHAR(50) DEFAULT 'moab',
+        unlocked_ducks TEXT[] DEFAULT ARRAY['snowbird'],
+        unlocked_tracks TEXT[] DEFAULT ARRAY['moab'],
+        duck_data JSONB DEFAULT '{}',
+        jeep_data JSONB DEFAULT '{"engineLevel":1,"suspensionLevel":1,"tiresLevel":1,"armorLevel":1}',
         referral_code VARCHAR(20) UNIQUE,
         referred_by VARCHAR(20),
         referral_count INT DEFAULT 0,
@@ -49,6 +53,16 @@ async function initDatabase() {
         created_at BIGINT,
         last_active BIGINT
       );
+    `);
+        // Add new columns if they don't exist (for existing databases)
+        await client.query(`
+      DO $$ 
+      BEGIN 
+        BEGIN ALTER TABLE players ADD COLUMN unlocked_ducks TEXT[] DEFAULT ARRAY['snowbird']; EXCEPTION WHEN duplicate_column THEN NULL; END;
+        BEGIN ALTER TABLE players ADD COLUMN unlocked_tracks TEXT[] DEFAULT ARRAY['moab']; EXCEPTION WHEN duplicate_column THEN NULL; END;
+        BEGIN ALTER TABLE players ADD COLUMN duck_data JSONB DEFAULT '{}'; EXCEPTION WHEN duplicate_column THEN NULL; END;
+        BEGIN ALTER TABLE players ADD COLUMN jeep_data JSONB DEFAULT '{"engineLevel":1,"suspensionLevel":1,"tiresLevel":1,"armorLevel":1}'; EXCEPTION WHEN duplicate_column THEN NULL; END;
+      END $$;
     `);
         // Create purchases table
         await client.query(`

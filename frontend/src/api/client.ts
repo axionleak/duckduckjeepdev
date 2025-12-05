@@ -352,6 +352,44 @@ export const unlocksApi = {
   },
 };
 
+// Airdrop API
+export const airdropApi = {
+  getEligibility: async (telegramId: string) => {
+    return apiCall<{
+      success: boolean;
+      eligibility: {
+        points: number;
+        tier: string;
+        tierName: string;
+        tierIcon: string;
+        multiplier: number;
+        estimatedTokens: number;
+        breakdown: {
+          fromEarnings: number;
+          fromTasks: number;
+          fromReferrals: number;
+          fromActivity: number;
+          fromPremium: number;
+        };
+        nextTier: string;
+        pointsToNextTier: number;
+      };
+      claims: any[];
+    }>(`/airdrop/${telegramId}`);
+  },
+
+  claim: async (telegramId: string, phase: string) => {
+    return apiCall<{
+      success: boolean;
+      amount: number;
+      txHash?: string;
+    }>(`/airdrop/${telegramId}/claim`, {
+      method: 'POST',
+      body: JSON.stringify({ phase }),
+    });
+  },
+};
+
 export default {
   player: playerApi,
   game: gameApi,
@@ -360,4 +398,5 @@ export default {
   tasks: tasksApi,
   squads: squadsApi,
   unlocks: unlocksApi,
+  airdrop: airdropApi,
 };
