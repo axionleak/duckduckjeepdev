@@ -68,9 +68,9 @@ router.post('/tap', async (req, res) => {
            total_earned = total_earned + $1,
            energy = energy - $2,
            total_taps = COALESCE(total_taps, 0) + $2,
-           last_active = NOW()
+           last_active = $4
        WHERE telegram_id = $3
-       RETURNING quack_balance, total_earned, energy, total_taps`, [earned, tapCount, playerId]);
+       RETURNING quack_balance, total_earned, energy, total_taps`, [earned, tapCount, playerId, Date.now()]);
         const updated = updateResult.rows[0];
         res.json({
             success: true,
