@@ -2,6 +2,7 @@
 
 import { Router, Request, Response } from 'express';
 import { createInvoiceLink } from '../bot/index.js';
+import { query } from '../db/index.js';
 
 const router = Router();
 
@@ -239,6 +240,7 @@ router.post('/create-invoice', async (req: Request, res: Response) => {
 // ============================================
 // POST /api/payments/verify
 // Verify a successful payment and credit the user
+// Revenue Split: 50% business, 30% payout pool, 20% reserves
 // ============================================
 router.post('/verify', async (req: Request, res: Response) => {
   try {
@@ -256,10 +258,66 @@ router.post('/verify', async (req: Request, res: Response) => {
     // In production, verify the payment with Telegram Bot API
     // For now, we'll trust the client and process the reward
 
+    const now = Date.now();
+    const starsAmount = item.starsPrice;
+    
+    // Revenue split percentages
+    const BUSINESS_SHARE = 0.50;  // 50%
+    const PAYOUT_POOL_SHARE = 0.30;  // 30%
+    const RESERVE_SHARE = 0.20;  // 20%
+    
+    const businessShare = Math.floor(starsAmount * BUSINESS_SHARE);
+    const payoutPoolShare = Math.floor(starsAmount * PAYOUT_POOL_SHARE);
+    const reserveShare = starsAmount - businessShare - payoutPoolShare; // Remainder to reserves
+
+    // Get player ID
+    const playerResult = await query(
+      'SELECT id FROM players WHERE telegram_id = $1',
+      [telegramId]
+    );
+    
+    const playerId = playerResult.rows[0]?.id;
+
+    // Record the purchase in the database
+    const purchaseResult = await query(
+      `INSERT INTO purchases (player_id, telegram_id, item_id, stars_spent, telegram_payment_id, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+      [playerId, telegramId, itemId, starsAmount, paymentId || null, now]
+    );
+    
+    const purchaseId = purchaseResult.rows[0].id;
+
+    // Record the revenue split
+    await query(
+      `INSERT INTO revenue_splits (purchase_id, stars_total, business_share, payout_pool_share, reserve_share, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [purchaseId, starsAmount, businessShare, payoutPoolShare, reserveShare, now]
+    );
+
+    // Add to payout pool
+    await query(
+      `UPDATE payout_pool 
+       SET balance_stars = balance_stars + $1,
+           total_contributed = total_contributed + $1
+       WHERE id = 1`,
+      [payoutPoolShare]
+    );
+
+    // Update player's total spent
+    await query(
+      `UPDATE players SET total_spent_stars = total_spent_stars + $1 WHERE telegram_id = $2`,
+      [starsAmount, telegramId]
+    );
+
     let reward: any = {};
 
     switch (item.type) {
       case 'coins':
+        // Add coins to player balance
+        await query(
+          `UPDATE players SET quack_balance = quack_balance + $1, total_earned = total_earned + $1 WHERE telegram_id = $2`,
+          [item.value, telegramId]
+        );
         reward = {
           type: 'coins',
           amount: item.value,
@@ -269,40 +327,57 @@ router.post('/verify', async (req: Request, res: Response) => {
 
       case 'boost':
         const boostDuration = item.id.includes('30m') ? 30 * 60 * 1000 : 60 * 60 * 1000;
+        const boostExpiresAt = now + boostDuration;
+        await query(
+          `UPDATE players SET boost_active = true, boost_multiplier = $1, boost_expires_at = $2 WHERE telegram_id = $3`,
+          [item.value, boostExpiresAt, telegramId]
+        );
         reward = {
           type: 'boost',
           multiplier: item.value,
           duration: boostDuration,
-          expiresAt: new Date(Date.now() + boostDuration).toISOString(),
+          expiresAt: new Date(boostExpiresAt).toISOString(),
           message: `${item.value}x boost activated for ${item.id.includes('30m') ? '30 minutes' : '1 hour'}!`,
         };
         break;
 
       case 'premium':
         const premiumDays = item.value;
-        const expiresAt = new Date(Date.now() + premiumDays * 24 * 60 * 60 * 1000);
+        const isLifetime = item.id.includes('lifetime');
+        const premiumExpiresAt = isLifetime ? null : now + (premiumDays * 24 * 60 * 60 * 1000);
+        await query(
+          `UPDATE players SET premium_active = true, premium_expires_at = $1, premium_is_lifetime = $2 WHERE telegram_id = $3`,
+          [premiumExpiresAt, isLifetime, telegramId]
+        );
         reward = {
           type: 'premium',
           days: premiumDays,
-          expiresAt: expiresAt.toISOString(),
+          expiresAt: premiumExpiresAt ? new Date(premiumExpiresAt).toISOString() : null,
           features: ['no_ads', 'bonus_multiplier', 'exclusive_badge'],
-          message: item.id.includes('lifetime') 
+          message: isLifetime 
             ? 'Lifetime Premium activated! 👑' 
             : `Premium activated for ${premiumDays} days!`,
         };
         break;
     }
 
-    // Log the purchase
-    console.log(`💫 Purchase: User ${telegramId} bought ${item.id} for ${item.starsPrice} stars`);
+    // Log the purchase with revenue split
+    console.log(`💫 Purchase: User ${telegramId} bought ${item.id} for ${starsAmount} stars`);
+    console.log(`   💰 Revenue Split: Business ${businessShare}⭐ | Pool ${payoutPoolShare}⭐ | Reserve ${reserveShare}⭐`);
 
     res.json({
       success: true,
       purchase: {
+        id: purchaseId,
         itemId: item.id,
         itemName: item.name,
-        starsSpent: item.starsPrice,
-        purchasedAt: new Date().toISOString(),
+        starsSpent: starsAmount,
+        purchasedAt: new Date(now).toISOString(),
+      },
+      revenueSplit: {
+        business: businessShare,
+        payoutPool: payoutPoolShare,
+        reserve: reserveShare,
       },
       reward,
     });

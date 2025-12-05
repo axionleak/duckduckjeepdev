@@ -290,6 +290,65 @@ export async function initDatabase(): Promise<void> {
       END $$;
     `);
 
+    // Create payout_pool table - tracks the 30% revenue pool
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS payout_pool (
+        id SERIAL PRIMARY KEY,
+        balance_stars INT DEFAULT 0,
+        total_contributed INT DEFAULT 0,
+        total_distributed INT DEFAULT 0,
+        last_payout_at BIGINT,
+        created_at BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW()) * 1000
+      );
+    `);
+
+    // Initialize payout_pool with a single row if empty
+    await client.query(`
+      INSERT INTO payout_pool (id, balance_stars, total_contributed, total_distributed, created_at)
+      VALUES (1, 0, 0, 0, EXTRACT(EPOCH FROM NOW()) * 1000)
+      ON CONFLICT (id) DO NOTHING;
+    `);
+
+    // Create payouts table - tracks individual payouts to users
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS payouts (
+        id SERIAL PRIMARY KEY,
+        telegram_id VARCHAR(50) NOT NULL,
+        amount_stars INT NOT NULL,
+        ton_amount DECIMAL(20, 9),
+        ton_wallet_address VARCHAR(100),
+        tx_hash VARCHAR(100),
+        status VARCHAR(20) DEFAULT 'pending',
+        payout_week DATE NOT NULL,
+        eligibility_reason VARCHAR(50),
+        created_at BIGINT NOT NULL,
+        processed_at BIGINT
+      );
+    `);
+
+    // Create revenue_splits table - tracks revenue split on each purchase
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS revenue_splits (
+        id SERIAL PRIMARY KEY,
+        purchase_id INT REFERENCES purchases(id),
+        stars_total INT NOT NULL,
+        business_share INT NOT NULL,
+        payout_pool_share INT NOT NULL,
+        reserve_share INT NOT NULL,
+        created_at BIGINT NOT NULL
+      );
+    `);
+
+    // Add TON wallet column to players if not exists
+    await client.query(`
+      DO $$ 
+      BEGIN 
+        BEGIN ALTER TABLE players ADD COLUMN ton_wallet_address VARCHAR(100); EXCEPTION WHEN duplicate_column THEN NULL; END;
+        BEGIN ALTER TABLE players ADD COLUMN payout_eligible BOOLEAN DEFAULT true; EXCEPTION WHEN duplicate_column THEN NULL; END;
+        BEGIN ALTER TABLE players ADD COLUMN total_payouts_received INT DEFAULT 0; EXCEPTION WHEN duplicate_column THEN NULL; END;
+      END $$;
+    `);
+
     // Create indexes
     await client.query(`CREATE INDEX IF NOT EXISTS idx_tasks_telegram ON tasks_completed(telegram_id);`);
     await client.query(`CREATE INDEX IF NOT EXISTS idx_daily_tasks_telegram ON daily_task_progress(telegram_id, date);`);
@@ -303,6 +362,8 @@ export async function initDatabase(): Promise<void> {
     await client.query(`CREATE INDEX IF NOT EXISTS idx_achievements_telegram ON achievements(telegram_id);`);
     await client.query(`CREATE INDEX IF NOT EXISTS idx_box_history_telegram ON box_history(telegram_id);`);
     await client.query(`CREATE INDEX IF NOT EXISTS idx_share_history_telegram ON share_history(telegram_id);`);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_payouts_telegram ON payouts(telegram_id);`);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_payouts_week ON payouts(payout_week);`);
 
     console.log('✅ Database tables initialized');
   } catch (error) {
