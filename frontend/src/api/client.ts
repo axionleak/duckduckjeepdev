@@ -390,6 +390,158 @@ export const airdropApi = {
   },
 };
 
+// Daily Streak API
+export const dailyStreakApi = {
+  get: async (telegramId: string) => {
+    return apiCall<{
+      success: boolean;
+      streak: number;
+      lastClaim: string | null;
+      canClaim: boolean;
+      highestStreak: number;
+      todayReward: number;
+      nextMilestone: number;
+    }>(`/daily-streak/${telegramId}`);
+  },
+
+  claim: async (telegramId: string) => {
+    return apiCall<{
+      success: boolean;
+      reward: number;
+      newStreak: number;
+      bonus?: any;
+      nextReward: number;
+    }>(`/daily-streak/${telegramId}/claim`, {
+      method: 'POST',
+    });
+  },
+};
+
+// Racing API
+export const racingApi = {
+  create: async (telegramId: string, trackId: string, entryFee: number = 0) => {
+    return apiCall<{
+      success: boolean;
+      raceId: string;
+      track: any;
+      startsAt: number;
+    }>('/racing/create', {
+      method: 'POST',
+      body: JSON.stringify({ telegramId, trackId, entryFee }),
+    });
+  },
+
+  join: async (telegramId: string, raceId: string) => {
+    return apiCall<{
+      success: boolean;
+      raceId: string;
+      players: number;
+      startsAt: number;
+    }>('/racing/join', {
+      method: 'POST',
+      body: JSON.stringify({ telegramId, raceId }),
+    });
+  },
+
+  tap: async (telegramId: string, raceId: string, taps: number = 1) => {
+    return apiCall<{
+      success: boolean;
+      taps: number;
+      position: number;
+      timeRemaining: number;
+    }>('/racing/tap', {
+      method: 'POST',
+      body: JSON.stringify({ telegramId, raceId, taps }),
+    });
+  },
+
+  status: async (raceId: string) => {
+    return apiCall<{
+      success: boolean;
+      race: any;
+      players: any[];
+      isActive: boolean;
+      timeRemaining: number;
+    }>(`/racing/${raceId}/status`);
+  },
+};
+
+// Boosts API
+export const boostsApi = {
+  getAll: async () => {
+    return apiCall<{
+      success: boolean;
+      boosts: any[];
+    }>('/boosts');
+  },
+
+  getActive: async (telegramId: string) => {
+    return apiCall<{
+      success: boolean;
+      activeBoosts: any[];
+      hasMultiplier: boolean;
+      hasAutoTap: boolean;
+    }>(`/boosts/${telegramId}/active`);
+  },
+
+  activate: async (telegramId: string, boostId: string) => {
+    return apiCall<{
+      success: boolean;
+      boost: string;
+      cost: number;
+      newBalance: number;
+      expiresAt: number | null;
+      multiplier: number;
+    }>(`/boosts/${telegramId}/activate`, {
+      method: 'POST',
+      body: JSON.stringify({ boostId }),
+    });
+  },
+
+  activateWithStars: async (telegramId: string, boostId: string, paymentId: string) => {
+    return apiCall<{
+      success: boolean;
+      boost: string;
+      starsSpent: number;
+      expiresAt: number | null;
+    }>(`/boosts/${telegramId}/activate-stars`, {
+      method: 'POST',
+      body: JSON.stringify({ boostId, paymentId }),
+    });
+  },
+};
+
+// Notifications API
+export const notificationsApi = {
+  getSettings: async (telegramId: string) => {
+    return apiCall<{
+      success: boolean;
+      settings: Record<string, boolean>;
+    }>(`/notifications/${telegramId}/settings`);
+  },
+
+  updateSettings: async (telegramId: string, settings: Record<string, boolean>) => {
+    return apiCall<{
+      success: boolean;
+      settings: Record<string, boolean>;
+    }>(`/notifications/${telegramId}/settings`, {
+      method: 'POST',
+      body: JSON.stringify({ settings }),
+    });
+  },
+};
+
+// Transactions API
+export const transactionsApi = {
+  getHistory: async (telegramId: string, limit = 50, offset = 0) => {
+    return apiCall<{
+      success: boolean;
+      transactions: any[];
+      total: number;
+    }>(`/transactions/${telegramId}?limit=${limit}&offset=${offset}`);
+  },
+};
+
 export default {
   player: playerApi,
   game: gameApi,
@@ -399,4 +551,9 @@ export default {
   squads: squadsApi,
   unlocks: unlocksApi,
   airdrop: airdropApi,
+  dailyStreak: dailyStreakApi,
+  racing: racingApi,
+  boosts: boostsApi,
+  notifications: notificationsApi,
+  transactions: transactionsApi,
 };

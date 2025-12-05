@@ -12,6 +12,12 @@ import taskRoutes from './routes/tasks.js';
 import airdropRoutes from './routes/airdrop.js';
 import squadRoutes from './routes/squads.js';
 import paymentRoutes from './routes/payments.js';
+import transactionRoutes from './routes/transactions.js';
+import dailyStreakRoutes from './routes/dailyStreak.js';
+import racingRoutes from './routes/racing.js';
+import adminRoutes from './routes/admin.js';
+import boostRoutes from './routes/boosts.js';
+import notificationRoutes from './routes/notifications.js';
 import { bot, botWebhook, startPolling } from './bot/index.js';
 import { initDatabase } from './db/index.js';
 
@@ -47,6 +53,12 @@ app.use('/api/tasks', taskRoutes);
 app.use('/api/airdrop', airdropRoutes);
 app.use('/api/squads', squadRoutes);
 app.use('/api/payments', paymentRoutes);
+app.use('/api/transactions', transactionRoutes);
+app.use('/api/daily-streak', dailyStreakRoutes);
+app.use('/api/racing', racingRoutes);
+app.use('/api/admin', adminRoutes);
+app.use('/api/boosts', boostRoutes);
+app.use('/api/notifications', notificationRoutes);
 
 // Telegram Bot Webhook (for production)
 if (botWebhook) {

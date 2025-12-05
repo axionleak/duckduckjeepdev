@@ -181,11 +181,62 @@ export async function initDatabase(): Promise<void> {
       );
     `);
 
+    // Create daily_streaks table
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS daily_streaks (
+        id SERIAL PRIMARY KEY,
+        telegram_id VARCHAR(50) UNIQUE NOT NULL,
+        streak_count INT DEFAULT 0,
+        last_claim_date DATE,
+        highest_streak INT DEFAULT 0,
+        total_claims INT DEFAULT 0,
+        created_at BIGINT
+      );
+    `);
+
+    // Create race_results table
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS race_results (
+        id SERIAL PRIMARY KEY,
+        race_id VARCHAR(50) NOT NULL,
+        telegram_id VARCHAR(50) NOT NULL,
+        track_id VARCHAR(50) NOT NULL,
+        taps INT NOT NULL,
+        position INT NOT NULL,
+        prize_won BIGINT DEFAULT 0,
+        race_duration INT NOT NULL,
+        created_at BIGINT NOT NULL
+      );
+    `);
+
+    // Create notifications_log table
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS notifications_log (
+        id SERIAL PRIMARY KEY,
+        telegram_id VARCHAR(50) NOT NULL,
+        type VARCHAR(50) NOT NULL,
+        sent_at BIGINT NOT NULL
+      );
+    `);
+
+    // Add auto_tap_expires_at column to players if it doesn't exist
+    await client.query(`
+      DO $$ 
+      BEGIN 
+        BEGIN ALTER TABLE players ADD COLUMN auto_tap_expires_at BIGINT; EXCEPTION WHEN duplicate_column THEN NULL; END;
+        BEGIN ALTER TABLE players ADD COLUMN notification_settings JSONB DEFAULT '{}'; EXCEPTION WHEN duplicate_column THEN NULL; END;
+      END $$;
+    `);
+
     // Create indexes
     await client.query(`CREATE INDEX IF NOT EXISTS idx_tasks_telegram ON tasks_completed(telegram_id);`);
     await client.query(`CREATE INDEX IF NOT EXISTS idx_daily_tasks_telegram ON daily_task_progress(telegram_id, date);`);
     await client.query(`CREATE INDEX IF NOT EXISTS idx_squad_members_squad ON squad_members(squad_id);`);
     await client.query(`CREATE INDEX IF NOT EXISTS idx_squad_members_telegram ON squad_members(telegram_id);`);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_daily_streaks_telegram ON daily_streaks(telegram_id);`);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_race_results_telegram ON race_results(telegram_id);`);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_race_results_race ON race_results(race_id);`);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_notifications_log_telegram ON notifications_log(telegram_id);`);
 
     console.log('✅ Database tables initialized');
   } catch (error) {

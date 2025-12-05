@@ -16,6 +16,12 @@ const tasks_js_1 = __importDefault(require("./routes/tasks.js"));
 const airdrop_js_1 = __importDefault(require("./routes/airdrop.js"));
 const squads_js_1 = __importDefault(require("./routes/squads.js"));
 const payments_js_1 = __importDefault(require("./routes/payments.js"));
+const transactions_js_1 = __importDefault(require("./routes/transactions.js"));
+const dailyStreak_js_1 = __importDefault(require("./routes/dailyStreak.js"));
+const racing_js_1 = __importDefault(require("./routes/racing.js"));
+const admin_js_1 = __importDefault(require("./routes/admin.js"));
+const boosts_js_1 = __importDefault(require("./routes/boosts.js"));
+const notifications_js_1 = __importDefault(require("./routes/notifications.js"));
 const index_js_1 = require("./bot/index.js");
 const index_js_2 = require("./db/index.js");
 dotenv_1.default.config();
@@ -45,6 +51,12 @@ app.use('/api/tasks', tasks_js_1.default);
 app.use('/api/airdrop', airdrop_js_1.default);
 app.use('/api/squads', squads_js_1.default);
 app.use('/api/payments', payments_js_1.default);
+app.use('/api/transactions', transactions_js_1.default);
+app.use('/api/daily-streak', dailyStreak_js_1.default);
+app.use('/api/racing', racing_js_1.default);
+app.use('/api/admin', admin_js_1.default);
+app.use('/api/boosts', boosts_js_1.default);
+app.use('/api/notifications', notifications_js_1.default);
 // Telegram Bot Webhook (for production)
 if (index_js_1.botWebhook) {
     app.use('/bot/webhook', index_js_1.botWebhook);
