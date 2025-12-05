@@ -43,20 +43,23 @@ export function PayoutInfo() {
   }, [player?.telegramId]);
 
   const loadPayoutInfo = async () => {
-    if (!player?.telegramId) return;
-    
     setLoading(true);
     try {
-      const [poolRes, eligRes] = await Promise.all([
-        payoutsApi.getPool(),
-        payoutsApi.getEligibility(String(player.telegramId)),
-      ]);
-
+      // Always load pool info
+      const poolRes = await payoutsApi.getPool();
+      console.log('Pool response:', poolRes);
+      
       if (poolRes.data?.pool) {
         setPool(poolRes.data.pool);
       }
-      if (eligRes.data?.eligibility) {
-        setEligibility(eligRes.data.eligibility);
+      
+      // Only load eligibility if we have a player
+      if (player?.telegramId) {
+        const eligRes = await payoutsApi.getEligibility(String(player.telegramId));
+        console.log('Eligibility response:', eligRes);
+        if (eligRes.data?.eligibility) {
+          setEligibility(eligRes.data.eligibility);
+        }
       }
     } catch (error) {
       console.error('Failed to load payout info:', error);
