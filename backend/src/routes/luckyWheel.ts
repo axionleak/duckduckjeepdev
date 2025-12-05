@@ -80,7 +80,7 @@ router.get('/status/:telegramId', async (req: Request, res: Response) => {
       )
       ORDER BY lr.completed_at DESC
       LIMIT 10
-    `);
+    `, [telegramId]);
 
     // Get player's total wins
     const winsResult = await query(`

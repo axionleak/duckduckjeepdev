@@ -71,7 +71,7 @@ router.get('/status/:telegramId', async (req, res) => {
       )
       ORDER BY lr.completed_at DESC
       LIMIT 10
-    `);
+    `, [telegramId]);
         // Get player's total wins
         const winsResult = await (0, index_js_1.query)(`
       SELECT COUNT(*) as win_count, COALESCE(SUM(winner_amount), 0) as total_won
