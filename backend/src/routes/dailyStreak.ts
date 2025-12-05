@@ -40,7 +40,7 @@ router.get('/:telegramId', async (req: Request, res: Response) => {
     const { telegramId } = req.params;
 
     const result = await query(`
-      SELECT streak_count, last_claim_date, streak_claimed_today
+      SELECT streak_count, last_claim_date, highest_streak
       FROM daily_streaks
       WHERE telegram_id = $1
     `, [telegramId]);
