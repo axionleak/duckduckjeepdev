@@ -178,7 +178,11 @@ router.post('/:squadId/join', async (req, res) => {
         const existingMember = await client.query('SELECT squad_id FROM squad_members WHERE telegram_id = $1', [telegramId]);
         if (existingMember.rows.length > 0) {
             await client.query('ROLLBACK');
-            return res.status(400).json({ error: 'Already in a squad' });
+            // Check if it's the same squad
+            if (existingMember.rows[0].squad_id === squadId) {
+                return res.status(400).json({ error: 'You are already a member of this squad' });
+            }
+            return res.status(400).json({ error: 'You must leave your current squad first' });
         }
         // Get squad
         const squadResult = await client.query('SELECT * FROM squads WHERE id = $1', [squadId]);

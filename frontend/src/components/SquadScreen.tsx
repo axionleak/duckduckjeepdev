@@ -356,6 +356,7 @@ export function SquadScreen() {
                         className="bg-red-500/20 text-red-400 px-4 py-2 rounded-xl flex items-center gap-2"
                       >
                         <Trash2 className="w-4 h-4" />
+                        <span className="text-sm">Delete</span>
                       </motion.button>
                     ) : (
                       <motion.button
@@ -364,6 +365,7 @@ export function SquadScreen() {
                         className="bg-red-500/20 text-red-400 px-4 py-2 rounded-xl flex items-center gap-2"
                       >
                         <LogOut className="w-4 h-4" />
+                        <span className="text-sm">Leave</span>
                       </motion.button>
                     )}
                   </div>
