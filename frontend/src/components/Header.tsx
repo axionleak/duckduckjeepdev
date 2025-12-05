@@ -1,6 +1,7 @@
 // Duck Duck Jeep - Header Component
 
 import { Zap, Coins } from 'lucide-react';
+import { BUILD_NUMBER } from '../version';
 import { useGameStore } from '../store/gameStore';
 import { motion } from 'framer-motion';
 
@@ -13,6 +14,8 @@ export function Header() {
 
   return (
     <header className="fixed top-0 left-0 right-0 z-50 bg-gradient-to-b from-gray-900 to-transparent p-4">
+      {/* Build indicator */}
+      <div className="absolute top-1 right-2 text-[10px] text-gray-600">b{BUILD_NUMBER}</div>
       <div className="flex justify-between items-center max-w-md mx-auto">
         {/* Energy Bar */}
         <div className="flex items-center gap-2 bg-gray-800/80 rounded-full px-3 py-2 backdrop-blur-sm">

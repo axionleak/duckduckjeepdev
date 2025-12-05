@@ -40,8 +40,7 @@ export default function ShopScreen() {
     try {
       const response = await fetch(`${API_URL}/api/payments/shop`);
       const data = await response.json();
-      console.log('🛒 Shop data:', data);
-      if (data.success) {
+      if (data.success && data.shop) {
         setShop(data.shop);
       }
     } catch (error) {
@@ -185,8 +184,13 @@ export default function ShopScreen() {
   // Map tab to shop data key
   const getItems = (): ShopItem[] => {
     if (!shop) return [];
-    if (activeTab === 'jeep') return shop.jeepUpgrades || [];
-    return shop[activeTab] || [];
+    switch (activeTab) {
+      case 'coins': return shop.coins || [];
+      case 'boosts': return shop.boosts || [];
+      case 'premium': return shop.premium || [];
+      case 'jeep': return shop.jeepUpgrades || [];
+      default: return [];
+    }
   };
   
   const currentItems = getItems();
@@ -213,6 +217,15 @@ export default function ShopScreen() {
             <span>🪙</span>
             <span className="font-bold">{(player?.quackBalance || 0).toLocaleString()}</span>
           </div>
+        </div>
+      </div>
+      
+      {/* Conservation Fund Notice */}
+      <div className="mx-4 mt-4 bg-green-600/90 rounded-xl p-3 flex items-center gap-3">
+        <span className="text-2xl">🦆💚</span>
+        <div className="flex-1">
+          <p className="text-white text-sm font-medium">10% of your purchase helps real ducks!</p>
+          <p className="text-green-100 text-xs">Supporting habitat conservation</p>
         </div>
       </div>
 

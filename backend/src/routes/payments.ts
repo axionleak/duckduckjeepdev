@@ -7,6 +7,12 @@ import { query } from '../db/index.js';
 const router = Router();
 
 // ============================================
+// REVENUE SPLIT - 10% goes to Duck Conservation Fund! 🦆
+// ============================================
+const CONSERVATION_FUND_PERCENT = 0.10; // 10% of all proceeds
+const STARS_TO_USD_RATE = 0.013; // Approximate USD value per Star
+
+// ============================================
 // SHOP ITEMS - Stars Prices
 // ============================================
 
@@ -285,9 +291,10 @@ router.post('/verify', async (req: Request, res: Response) => {
     const now = Date.now();
     const starsAmount = item.starsPrice;
     
-    // Shop purchases: 100% goes to business (after Telegram's 30% cut)
-    // No player pool for shop items - payouts only for gambling/racing
-    const businessShare = starsAmount;
+    // Revenue split: 10% goes to Duck Conservation Fund! 🦆
+    const conservationShare = Math.floor(starsAmount * CONSERVATION_FUND_PERCENT);
+    const conservationUsd = conservationShare * STARS_TO_USD_RATE;
+    const businessShare = starsAmount - conservationShare;
 
     // Get player ID
     const playerResult = await query(
@@ -306,12 +313,31 @@ router.post('/verify', async (req: Request, res: Response) => {
     
     const purchaseId = purchaseResult.rows[0].id;
 
-    // Record the revenue split (shop = 100% business, no player pool)
+    // Record the revenue split with conservation fund
     await query(
-      `INSERT INTO revenue_splits (purchase_id, stars_total, business_share, payout_pool_share, reserve_share, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
-      [purchaseId, starsAmount, businessShare, 0, 0, now]
+      `INSERT INTO revenue_splits (purchase_id, stars_total, business_share, payout_pool_share, reserve_share, conservation_share, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [purchaseId, starsAmount, businessShare, 0, 0, conservationShare, now]
     );
+
+    // Add to conservation fund 🦆
+    await query(
+      `UPDATE conservation_fund SET 
+        total_stars = total_stars + $1, 
+        total_usd = total_usd + $2,
+        last_updated = $3
+       WHERE id = 1`,
+      [conservationShare, conservationUsd, now]
+    );
+
+    // Record individual contribution
+    await query(
+      `INSERT INTO conservation_contributions (purchase_id, telegram_id, stars_amount, usd_amount, created_at)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [purchaseId, telegramId, conservationShare, conservationUsd, now]
+    );
+
+    console.log(`🦆 Conservation fund: +${conservationShare} stars ($${conservationUsd.toFixed(4)}) from ${telegramId}`);
 
     // No payout pool contribution from shop purchases
     // Payouts only from lottery/racing entry fees
@@ -479,6 +505,56 @@ router.get('/status/:telegramId', async (req: Request, res: Response) => {
   } catch (error) {
     console.error('Error fetching status:', error);
     res.status(500).json({ error: 'Failed to fetch status' });
+  }
+});
+
+// ============================================
+// GET /api/payments/conservation-fund
+// Get the Duck Conservation Fund totals 🦆
+// 10% of all proceeds go to help real ducks!
+// ============================================
+router.get('/conservation-fund', async (req: Request, res: Response) => {
+  try {
+    // Get fund totals
+    const fundResult = await query(
+      'SELECT total_stars, total_usd, last_updated FROM conservation_fund WHERE id = 1'
+    );
+    
+    const fund = fundResult.rows[0] || { total_stars: 0, total_usd: 0 };
+    
+    // Get total number of contributors
+    const contributorResult = await query(
+      'SELECT COUNT(DISTINCT telegram_id) as count FROM conservation_contributions'
+    );
+    
+    const contributors = parseInt(contributorResult.rows[0]?.count || '0');
+    
+    // Get recent contributions (last 5)
+    const recentResult = await query(
+      `SELECT telegram_id, stars_amount, usd_amount, created_at 
+       FROM conservation_contributions 
+       ORDER BY created_at DESC 
+       LIMIT 5`
+    );
+    
+    res.json({
+      success: true,
+      fund: {
+        totalStars: parseInt(fund.total_stars || '0'),
+        totalUsd: parseFloat(fund.total_usd || '0'),
+        contributors: contributors,
+        lastUpdated: fund.last_updated ? parseInt(fund.last_updated) : null,
+        mission: '10% of ALL proceeds go to purchasing land for duck habitats 🦆🌿',
+      },
+      recentContributions: recentResult.rows.map(r => ({
+        stars: r.stars_amount,
+        usd: parseFloat(r.usd_amount),
+        timestamp: parseInt(r.created_at),
+      })),
+    });
+  } catch (error) {
+    console.error('Error fetching conservation fund:', error);
+    res.status(500).json({ error: 'Failed to fetch conservation fund' });
   }
 });
 

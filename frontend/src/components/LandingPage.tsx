@@ -1,6 +1,7 @@
-// Duck Duck Jeep - Landing Page for non-Telegram browsers
+// Duck Duck Jeep - Landing Page for non-Telegram users
 
 import { motion } from 'framer-motion';
+import { VERSION, BUILD_NUMBER } from '../version';
 import { TelegramDuck } from './TelegramDuck';
 import { Send, Star, Users, Trophy, Coins, Zap } from 'lucide-react';
 
@@ -144,6 +145,7 @@ export function LandingPage() {
           </a>
         </div>
         <span>© 2025 Duck Duck Jeep • Play responsibly 🦆</span>
+        <span className="text-gray-600 text-xs">v{VERSION} (build {BUILD_NUMBER})</span>
       </motion.footer>
     </div>
   );

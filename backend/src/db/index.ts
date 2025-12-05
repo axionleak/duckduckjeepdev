@@ -421,6 +421,44 @@ export async function initDatabase(): Promise<void> {
       );
     `);
 
+    // Create conservation_fund table - 10% of all proceeds for ducks in need 🦆
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS conservation_fund (
+        id SERIAL PRIMARY KEY,
+        total_stars INT DEFAULT 0,
+        total_usd DECIMAL(12, 2) DEFAULT 0,
+        last_updated BIGINT,
+        created_at BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW()) * 1000
+      );
+    `);
+
+    // Initialize conservation_fund with a single row if empty
+    await client.query(`
+      INSERT INTO conservation_fund (id, total_stars, total_usd, created_at)
+      VALUES (1, 0, 0, EXTRACT(EPOCH FROM NOW()) * 1000)
+      ON CONFLICT (id) DO NOTHING;
+    `);
+
+    // Create conservation_contributions table - tracks individual contributions
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS conservation_contributions (
+        id SERIAL PRIMARY KEY,
+        purchase_id INT REFERENCES purchases(id),
+        telegram_id VARCHAR(50) NOT NULL,
+        stars_amount INT NOT NULL,
+        usd_amount DECIMAL(10, 4) NOT NULL,
+        created_at BIGINT NOT NULL
+      );
+    `);
+
+    // Add conservation_share column to revenue_splits if not exists
+    await client.query(`
+      DO $$ 
+      BEGIN 
+        BEGIN ALTER TABLE revenue_splits ADD COLUMN conservation_share INT DEFAULT 0; EXCEPTION WHEN duplicate_column THEN NULL; END;
+      END $$;
+    `);
+
     // Create indexes
     await client.query(`CREATE INDEX IF NOT EXISTS idx_tasks_telegram ON tasks_completed(telegram_id);`);
     await client.query(`CREATE INDEX IF NOT EXISTS idx_daily_tasks_telegram ON daily_task_progress(telegram_id, date);`);

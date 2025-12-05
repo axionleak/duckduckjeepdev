@@ -4,7 +4,8 @@ import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useGameStore } from '../store/gameStore';
 import { tasksApi } from '../api/client';
-import { Loader2, CheckCircle, Clock, ExternalLink } from 'lucide-react';
+import { Loader2, CheckCircle, Clock, ExternalLink, Heart } from 'lucide-react';
+import { ConservationBanner } from './ConservationScreen';
 
 interface Task {
   id: string;
@@ -325,6 +326,22 @@ export function EarnScreen({ onNavigate }: { onNavigate?: (tab: string) => void 
               <p className="text-xs text-white/70">Race & win!</p>
             </motion.button>
           </div>
+          
+          {/* Conservation Fund Banner */}
+          <motion.button
+            whileTap={{ scale: 0.98 }}
+            onClick={() => onNavigate('conservation')}
+            className="w-full mt-4 bg-gradient-to-r from-green-600 to-emerald-600 rounded-xl p-4 text-left flex items-center gap-3"
+          >
+            <div className="bg-white/20 rounded-full p-2">
+              <Heart className="w-6 h-6 text-white" fill="white" />
+            </div>
+            <div className="flex-1">
+              <h4 className="font-bold text-white">🦆 Duck Conservation Fund</h4>
+              <p className="text-xs text-green-100">10% of ALL proceeds help real ducks!</p>
+            </div>
+            <span className="text-white/50 text-xl">›</span>
+          </motion.button>
         </div>
       )}
     </div>
