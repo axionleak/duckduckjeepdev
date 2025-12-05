@@ -126,8 +126,10 @@ if (bot) {
     const ADMIN_IDS = ['7306041271']; // Your Telegram ID
     const userId = ctx.from?.id;
     
+    console.log('🔐 Credit command from user:', userId, 'Type:', typeof userId);
+    
     if (!userId || !ADMIN_IDS.includes(String(userId))) {
-      await ctx.reply('❌ Admin only command');
+      await ctx.reply(`❌ Admin only command (Your ID: ${userId})`);
       return;
     }
 
