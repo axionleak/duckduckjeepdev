@@ -346,8 +346,10 @@ router.post('/join', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Already in this lobby' });
     }
 
-    // Verify TON payment using TxTracer (unless skipped for testnet)
+    // Verify TON payment
     let paymentVerified = false;
+    const isMainnet = process.env.TON_NETWORK === 'mainnet';
+    
     if (txHash && !skipVerification) {
       const verification = await tonTransactions.verifyRaceEntry(
         txHash,
@@ -362,10 +364,16 @@ router.post('/join', async (req: Request, res: Response) => {
           details: verification.error
         });
       }
-    } else if (process.env.TON_NETWORK === 'testnet') {
-      // Allow joining without verification on testnet
+    } else if (!isMainnet) {
+      // Allow joining without verification on testnet only
       paymentVerified = true;
       console.log(`⚠️ Testnet mode: skipping payment verification for ${telegramId}`);
+    } else {
+      // On mainnet, require transaction hash
+      return res.status(400).json({
+        error: 'Transaction hash required for mainnet',
+        message: 'Please send TON and provide the transaction hash'
+      });
     }
 
     // Add player to lobby

@@ -415,9 +415,9 @@ export default function TonRacingScreen({ telegramId, username }: TonRacingScree
                   </p>
                 </div>
 
-                <div className="bg-yellow-500/20 rounded-xl p-3 mb-4">
-                  <p className="text-yellow-400 text-sm text-center">
-                    ⚠️ Testnet TON only! (for now)
+                <div className="bg-green-500/20 rounded-xl p-3 mb-4">
+                  <p className="text-green-400 text-sm text-center">
+                    ✅ LIVE on TON Mainnet! Real TON prizes! 💎
                   </p>
                 </div>
 
