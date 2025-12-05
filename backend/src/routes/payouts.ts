@@ -1,10 +1,29 @@
 // Payout Routes for Duck Duck Jeep
 // Weekly payout distribution from the 30% revenue pool
+// Payouts scheduled for Monday at 12:01 AM UTC
 
 import { Router, Request, Response } from 'express';
 import { query } from '../db/index.js';
 
 const router = Router();
+
+// Bot owner Telegram ID - only this user can approve payouts
+const BOT_OWNER_TELEGRAM_ID = process.env.BOT_OWNER_ID || '123456789';
+
+// Helper to verify bot owner
+const verifyBotOwner = (telegramId: string | undefined): boolean => {
+  return telegramId === BOT_OWNER_TELEGRAM_ID;
+};
+
+// Helper to get next Monday at 12:01 AM UTC
+const getNextPayoutDate = (): Date => {
+  const now = new Date();
+  const daysUntilMonday = (8 - now.getUTCDay()) % 7 || 7; // Monday = 1
+  const nextMonday = new Date(now);
+  nextMonday.setUTCDate(now.getUTCDate() + daysUntilMonday);
+  nextMonday.setUTCHours(0, 1, 0, 0); // 12:01 AM UTC
+  return nextMonday;
+};
 
 // ============================================
 // GET /api/payouts/pool
@@ -27,13 +46,7 @@ router.get('/pool', async (req: Request, res: Response) => {
     }
 
     const pool = poolResult.rows[0];
-    
-    // Get next payout date (next Sunday)
-    const now = new Date();
-    const daysUntilSunday = (7 - now.getDay()) % 7 || 7;
-    const nextPayoutDate = new Date(now);
-    nextPayoutDate.setDate(now.getDate() + daysUntilSunday);
-    nextPayoutDate.setHours(0, 0, 0, 0);
+    const nextPayoutDate = getNextPayoutDate();
 
     res.json({
       success: true,
@@ -43,6 +56,7 @@ router.get('/pool', async (req: Request, res: Response) => {
         total_distributed: pool.total_distributed,
         last_payout_at: pool.last_payout_at,
         next_payout_at: nextPayoutDate.toISOString(),
+        payout_schedule: 'Every Monday at 12:01 AM UTC',
       },
     });
   } catch (error) {
@@ -263,16 +277,404 @@ router.get('/leaderboard', async (req: Request, res: Response) => {
 });
 
 // ============================================
-// POST /api/payouts/distribute (ADMIN ONLY)
-// Distribute weekly payouts to eligible players
+// GET /api/payouts/pending
+// Get pending payout batch awaiting bot owner approval
+// ============================================
+router.get('/pending', async (req: Request, res: Response) => {
+  try {
+    const telegramId = req.query.telegramId as string;
+    
+    // Only bot owner can view pending batches
+    if (!verifyBotOwner(telegramId)) {
+      return res.status(403).json({ 
+        error: 'Unauthorized. Only the bot owner can view pending payouts.',
+        requiredId: BOT_OWNER_TELEGRAM_ID,
+      });
+    }
+
+    // Check if there's a pending batch
+    const batchResult = await query(
+      `SELECT * FROM payout_batches WHERE status = 'pending' ORDER BY created_at DESC LIMIT 1`
+    );
+
+    if (batchResult.rows.length === 0) {
+      return res.json({
+        success: true,
+        hasPendingBatch: false,
+        message: 'No pending payout batch. Use /preview to generate one.',
+        nextPayoutDate: getNextPayoutDate().toISOString(),
+      });
+    }
+
+    const batch = batchResult.rows[0];
+
+    // Get payouts in this batch
+    const payoutsResult = await query(
+      `SELECT * FROM payouts WHERE batch_id = $1 ORDER BY amount_stars DESC`,
+      [batch.id]
+    );
+
+    res.json({
+      success: true,
+      hasPendingBatch: true,
+      batch: {
+        id: batch.id,
+        poolBalance: batch.pool_balance,
+        totalToPayout: batch.total_amount,
+        recipientCount: batch.recipient_count,
+        createdAt: batch.created_at,
+        expiresAt: batch.expires_at,
+        payoutWeek: batch.payout_week,
+      },
+      payouts: payoutsResult.rows.map(p => ({
+        telegramId: p.telegram_id,
+        amount: p.amount_stars,
+        walletAddress: p.ton_wallet_address,
+        reason: p.eligibility_reason,
+      })),
+    });
+  } catch (error) {
+    console.error('Error fetching pending batch:', error);
+    res.status(500).json({ error: 'Failed to fetch pending batch' });
+  }
+});
+
+// ============================================
+// POST /api/payouts/preview (BOT OWNER ONLY)
+// Generate a payout preview batch for approval
+// This creates a pending batch that must be approved
+// ============================================
+router.post('/preview', async (req: Request, res: Response) => {
+  try {
+    const { telegramId } = req.body;
+
+    // Only bot owner can generate preview
+    if (!verifyBotOwner(telegramId)) {
+      return res.status(403).json({ 
+        error: 'Unauthorized. Only the bot owner can generate payout previews.',
+      });
+    }
+
+    const now = Date.now();
+    const oneWeekAgo = now - (7 * 24 * 60 * 60 * 1000);
+    const payoutWeek = new Date().toISOString().split('T')[0];
+
+    // Check if there's already a pending batch
+    const existingBatch = await query(
+      `SELECT id FROM payout_batches WHERE status = 'pending'`
+    );
+    if (existingBatch.rows.length > 0) {
+      return res.status(400).json({
+        error: 'A pending batch already exists. Approve or reject it first.',
+        batchId: existingBatch.rows[0].id,
+      });
+    }
+
+    // Get payout pool balance
+    const poolResult = await query('SELECT balance_stars FROM payout_pool WHERE id = 1');
+    const poolBalance = poolResult.rows[0]?.balance_stars || 0;
+
+    if (poolBalance === 0) {
+      return res.json({
+        success: false,
+        message: 'Payout pool is empty',
+        poolBalance: 0,
+      });
+    }
+
+    // Get eligible players
+    const eligibleResult = await query(
+      `SELECT 
+        p.telegram_id,
+        p.username,
+        p.ton_wallet_address,
+        p.total_taps,
+        COALESCE(
+          (SELECT COUNT(*) FROM tasks_completed WHERE telegram_id = p.telegram_id), 0
+        ) as tasks_completed,
+        COALESCE(
+          (SELECT streak_count FROM daily_streaks WHERE telegram_id = p.telegram_id), 0
+        ) as streak,
+        COALESCE(
+          (SELECT SUM(amount) FROM transactions 
+           WHERE telegram_id = p.telegram_id AND created_at > $1), 0
+        ) as weekly_earnings
+      FROM players p
+      WHERE p.last_active > $1
+        AND p.payout_eligible = true
+        AND p.ton_wallet_address IS NOT NULL
+        AND (p.created_at < $1 OR p.total_taps >= 1000)
+        AND (SELECT COUNT(*) FROM tasks_completed WHERE telegram_id = p.telegram_id) >= 5`,
+      [oneWeekAgo]
+    );
+
+    const eligiblePlayers = eligibleResult.rows;
+
+    if (eligiblePlayers.length === 0) {
+      return res.json({
+        success: false,
+        message: 'No eligible players for payout',
+        poolBalance,
+      });
+    }
+
+    // Calculate activity scores and payouts
+    const totalActivityScore = eligiblePlayers.reduce((sum, p) => {
+      const score = parseInt(p.weekly_earnings) + (parseInt(p.streak) * 100) + (parseInt(p.tasks_completed) * 50);
+      return sum + score;
+    }, 0);
+
+    const payoutPlan = eligiblePlayers.map(player => {
+      const playerScore = parseInt(player.weekly_earnings) + (parseInt(player.streak) * 100) + (parseInt(player.tasks_completed) * 50);
+      const sharePercentage = totalActivityScore > 0 ? playerScore / totalActivityScore : 1 / eligiblePlayers.length;
+      const payoutAmount = Math.floor(poolBalance * sharePercentage);
+      return {
+        telegramId: player.telegram_id,
+        username: player.username,
+        walletAddress: player.ton_wallet_address,
+        activityScore: playerScore,
+        sharePercentage: (sharePercentage * 100).toFixed(2),
+        payoutAmount,
+      };
+    }).filter(p => p.payoutAmount > 0);
+
+    const totalToPayout = payoutPlan.reduce((sum, p) => sum + p.payoutAmount, 0);
+
+    // Create the batch (expires in 24 hours if not approved)
+    const expiresAt = now + (24 * 60 * 60 * 1000);
+    const batchResult = await query(
+      `INSERT INTO payout_batches 
+       (pool_balance, total_amount, recipient_count, status, payout_week, created_at, expires_at)
+       VALUES ($1, $2, $3, 'pending', $4, $5, $6) RETURNING id`,
+      [poolBalance, totalToPayout, payoutPlan.length, payoutWeek, now, expiresAt]
+    );
+    const batchId = batchResult.rows[0].id;
+
+    // Create pending payout records linked to this batch
+    for (const payout of payoutPlan) {
+      await query(
+        `INSERT INTO payouts 
+         (telegram_id, amount_stars, ton_wallet_address, status, payout_week, eligibility_reason, created_at, batch_id)
+         VALUES ($1, $2, $3, 'awaiting_approval', $4, $5, $6, $7)`,
+        [
+          payout.telegramId,
+          payout.payoutAmount,
+          payout.walletAddress,
+          payoutWeek,
+          `Score: ${payout.activityScore} (${payout.sharePercentage}%)`,
+          now,
+          batchId,
+        ]
+      );
+    }
+
+    console.log(`📋 Payout Preview: Batch #${batchId} created with ${payoutPlan.length} recipients for ${totalToPayout}⭐`);
+
+    res.json({
+      success: true,
+      message: 'Payout batch created and awaiting your approval',
+      batch: {
+        id: batchId,
+        poolBalance,
+        totalToPayout,
+        recipientCount: payoutPlan.length,
+        expiresAt: new Date(expiresAt).toISOString(),
+        payoutWeek,
+        scheduledPayoutDate: getNextPayoutDate().toISOString(),
+      },
+      payoutPlan,
+      instructions: {
+        approve: 'POST /api/payouts/approve with { telegramId, batchId }',
+        reject: 'POST /api/payouts/reject with { telegramId, batchId, reason }',
+      },
+    });
+  } catch (error) {
+    console.error('Error creating payout preview:', error);
+    res.status(500).json({ error: 'Failed to create payout preview' });
+  }
+});
+
+// ============================================
+// POST /api/payouts/approve (BOT OWNER ONLY)
+// Approve and execute a pending payout batch
+// ============================================
+router.post('/approve', async (req: Request, res: Response) => {
+  try {
+    const { telegramId, batchId } = req.body;
+
+    // Only bot owner can approve payouts
+    if (!verifyBotOwner(telegramId)) {
+      return res.status(403).json({ 
+        error: 'Unauthorized. Only the bot owner can approve payouts.',
+      });
+    }
+
+    if (!batchId) {
+      return res.status(400).json({ error: 'batchId is required' });
+    }
+
+    const now = Date.now();
+
+    // Get the batch
+    const batchResult = await query(
+      `SELECT * FROM payout_batches WHERE id = $1 AND status = 'pending'`,
+      [batchId]
+    );
+
+    if (batchResult.rows.length === 0) {
+      return res.status(404).json({ error: 'Pending batch not found' });
+    }
+
+    const batch = batchResult.rows[0];
+
+    // Check if expired
+    if (batch.expires_at < now) {
+      await query(`UPDATE payout_batches SET status = 'expired' WHERE id = $1`, [batchId]);
+      await query(`UPDATE payouts SET status = 'expired' WHERE batch_id = $1`, [batchId]);
+      return res.status(400).json({ error: 'Batch has expired. Generate a new preview.' });
+    }
+
+    // Get payouts in this batch
+    const payoutsResult = await query(
+      `SELECT * FROM payouts WHERE batch_id = $1 AND status = 'awaiting_approval'`,
+      [batchId]
+    );
+
+    if (payoutsResult.rows.length === 0) {
+      return res.status(400).json({ error: 'No payouts found in batch' });
+    }
+
+    // Process each payout
+    let totalDistributed = 0;
+    const processedPayouts = [];
+
+    for (const payout of payoutsResult.rows) {
+      // Update payout status to pending (awaiting TON transfer)
+      await query(
+        `UPDATE payouts SET status = 'pending', processed_at = $1 WHERE id = $2`,
+        [now, payout.id]
+      );
+
+      // Update player's total payouts received
+      await query(
+        `UPDATE players SET total_payouts_received = COALESCE(total_payouts_received, 0) + $1 WHERE telegram_id = $2`,
+        [payout.amount_stars, payout.telegram_id]
+      );
+
+      totalDistributed += payout.amount_stars;
+      processedPayouts.push({
+        telegramId: payout.telegram_id,
+        amount: payout.amount_stars,
+        walletAddress: payout.ton_wallet_address,
+      });
+    }
+
+    // Update payout pool
+    await query(
+      `UPDATE payout_pool 
+       SET balance_stars = balance_stars - $1,
+           total_distributed = total_distributed + $1,
+           last_payout_at = $2
+       WHERE id = 1`,
+      [totalDistributed, now]
+    );
+
+    // Mark batch as approved
+    await query(
+      `UPDATE payout_batches SET status = 'approved', approved_at = $1 WHERE id = $2`,
+      [now, batchId]
+    );
+
+    console.log(`✅ Payout Approved: Batch #${batchId} - ${totalDistributed}⭐ to ${processedPayouts.length} players`);
+
+    res.json({
+      success: true,
+      message: 'Payout batch approved and processed!',
+      batchId,
+      totalDistributed,
+      recipientsCount: processedPayouts.length,
+      payouts: processedPayouts,
+      nextStep: 'Payouts are now pending. Execute TON transfers and mark as completed.',
+    });
+  } catch (error) {
+    console.error('Error approving payout:', error);
+    res.status(500).json({ error: 'Failed to approve payout' });
+  }
+});
+
+// ============================================
+// POST /api/payouts/reject (BOT OWNER ONLY)
+// Reject a pending payout batch
+// ============================================
+router.post('/reject', async (req: Request, res: Response) => {
+  try {
+    const { telegramId, batchId, reason } = req.body;
+
+    // Only bot owner can reject payouts
+    if (!verifyBotOwner(telegramId)) {
+      return res.status(403).json({ 
+        error: 'Unauthorized. Only the bot owner can reject payouts.',
+      });
+    }
+
+    if (!batchId) {
+      return res.status(400).json({ error: 'batchId is required' });
+    }
+
+    const now = Date.now();
+
+    // Update batch status
+    await query(
+      `UPDATE payout_batches SET status = 'rejected', rejected_reason = $1, rejected_at = $2 WHERE id = $3 AND status = 'pending'`,
+      [reason || 'Rejected by admin', now, batchId]
+    );
+
+    // Update all payouts in batch
+    await query(
+      `UPDATE payouts SET status = 'rejected' WHERE batch_id = $1`,
+      [batchId]
+    );
+
+    console.log(`❌ Payout Rejected: Batch #${batchId} - Reason: ${reason || 'No reason given'}`);
+
+    res.json({
+      success: true,
+      message: 'Payout batch rejected',
+      batchId,
+      reason: reason || 'No reason given',
+    });
+  } catch (error) {
+    console.error('Error rejecting payout:', error);
+    res.status(500).json({ error: 'Failed to reject payout' });
+  }
+});
+
+// ============================================
+// POST /api/payouts/distribute (BOT OWNER ONLY)
+// Dry run only - use /preview + /approve flow for actual payouts
 // ============================================
 router.post('/distribute', async (req: Request, res: Response) => {
   try {
-    const { adminKey, dryRun = true } = req.body;
+    const { telegramId, dryRun = true } = req.body;
 
-    // Simple admin key check (in production, use proper authentication)
-    if (adminKey !== process.env.ADMIN_KEY) {
-      return res.status(403).json({ error: 'Unauthorized' });
+    // Only bot owner can run distribution
+    if (!verifyBotOwner(telegramId)) {
+      return res.status(403).json({ 
+        error: 'Unauthorized. Only the bot owner can run payout distribution.',
+      });
+    }
+
+    // Force dryRun - direct distribution is disabled
+    if (!dryRun) {
+      return res.status(400).json({
+        error: 'Direct distribution is disabled. Use the preview → approve flow instead.',
+        instructions: {
+          step1: 'POST /api/payouts/preview - Generate payout batch',
+          step2: 'GET /api/payouts/pending - Review the batch',
+          step3: 'POST /api/payouts/approve - Approve and execute',
+        },
+        schedule: 'Payouts are processed every Monday at 12:01 AM UTC',
+      });
     }
 
     const now = Date.now();

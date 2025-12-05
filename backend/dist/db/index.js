@@ -300,10 +300,35 @@ async function initDatabase() {
         tx_hash VARCHAR(100),
         status VARCHAR(20) DEFAULT 'pending',
         payout_week DATE NOT NULL,
-        eligibility_reason VARCHAR(50),
+        eligibility_reason VARCHAR(100),
+        batch_id INT,
         created_at BIGINT NOT NULL,
         processed_at BIGINT
       );
+    `);
+        // Create payout_batches table - for admin approval flow
+        await client.query(`
+      CREATE TABLE IF NOT EXISTS payout_batches (
+        id SERIAL PRIMARY KEY,
+        pool_balance INT NOT NULL,
+        total_amount INT NOT NULL,
+        recipient_count INT NOT NULL,
+        status VARCHAR(20) DEFAULT 'pending',
+        payout_week DATE NOT NULL,
+        created_at BIGINT NOT NULL,
+        expires_at BIGINT,
+        approved_at BIGINT,
+        rejected_at BIGINT,
+        rejected_reason TEXT
+      );
+    `);
+        // Add batch_id column to payouts if not exists
+        await client.query(`
+      DO $$ 
+      BEGIN 
+        BEGIN ALTER TABLE payouts ADD COLUMN batch_id INT; EXCEPTION WHEN duplicate_column THEN NULL; END;
+        BEGIN ALTER TABLE payouts ALTER COLUMN eligibility_reason TYPE VARCHAR(100); EXCEPTION WHEN others THEN NULL; END;
+      END $$;
     `);
         // Create revenue_splits table - tracks revenue split on each purchase
         await client.query(`
