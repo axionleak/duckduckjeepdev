@@ -1,7 +1,6 @@
 // Duck Duck Jeep - Bottom Navigation
 
 import { Home, DollarSign, Trophy, Users, ShoppingCart } from 'lucide-react';
-import { useCallback, useRef } from 'react';
 
 interface NavItem {
   id: string;
@@ -23,40 +22,25 @@ interface BottomNavProps {
 }
 
 export function BottomNav({ activeTab, onTabChange }: BottomNavProps) {
-  const lastTapRef = useRef<{ id: string; time: number } | null>(null);
-
-  const handleNavigation = useCallback((id: string) => {
-    // Debounce: ignore if same tab tapped within 300ms
-    const now = Date.now();
-    if (lastTapRef.current && lastTapRef.current.id === id && now - lastTapRef.current.time < 300) {
-      return;
-    }
-    lastTapRef.current = { id, time: now };
-    onTabChange(id);
-  }, [onTabChange]);
-
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-50 bg-gray-900/95 backdrop-blur-lg border-t border-gray-800 select-none touch-manipulation">
+    <nav className="fixed bottom-0 left-0 right-0 z-50 bg-gray-900/95 backdrop-blur-lg border-t border-gray-800">
       <div className="flex justify-around items-center max-w-md mx-auto py-2">
         {navItems.map((item) => (
           <button
             key={item.id}
             type="button"
-            onPointerDown={(e) => {
-              e.preventDefault();
-              handleNavigation(item.id);
-            }}
-            className={`relative flex flex-col items-center gap-1 px-4 py-2 rounded-xl transition-colors touch-manipulation ${
+            onClick={() => onTabChange(item.id)}
+            className={`relative flex flex-col items-center gap-1 px-4 py-2 rounded-xl transition-colors ${
               activeTab === item.id
                 ? 'text-yellow-400'
-                : 'text-gray-400 active:text-yellow-300'
+                : 'text-gray-400'
             }`}
           >
             {activeTab === item.id && (
-              <div className="absolute inset-0 bg-yellow-400/10 rounded-xl" />
+              <div className="absolute inset-0 bg-yellow-400/10 rounded-xl pointer-events-none" />
             )}
-            <span className="relative z-10">{item.icon}</span>
-            <span className="relative z-10 text-xs font-medium">{item.label}</span>
+            <span className="relative z-10 pointer-events-none">{item.icon}</span>
+            <span className="relative z-10 text-xs font-medium pointer-events-none">{item.label}</span>
           </button>
         ))}
       </div>
