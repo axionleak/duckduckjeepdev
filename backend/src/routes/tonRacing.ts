@@ -1,10 +1,12 @@
 // Duck Duck Jeep - TON Racing System
 // Bet-based tap races where all players pay the same TON entry fee
 // Winner takes 60%, 20% to conservation, 20% to business
+// Uses TxTracer for payment verification and batch payouts
 
 import { Router, Request, Response } from 'express';
 import { query } from '../db/index.js';
 import tonWallet from '../services/tonWallet.js';
+import tonTransactions from '../services/tonTransactions.js';
 
 const router = Router();
 
@@ -223,13 +225,26 @@ router.get('/payment-address', async (req: Request, res: Response) => {
     }
     
     if (!address) {
+      address = tonTransactions.getWalletAddress() || undefined;
+    }
+    
+    if (!address) {
       return res.status(500).json({ error: 'Payment address not configured' });
+    }
+    
+    // Get current balance
+    let balance = 0;
+    try {
+      balance = await tonTransactions.getBalance();
+    } catch (e) {
+      // Ignore balance fetch errors
     }
     
     res.json({
       success: true,
       address,
       network: process.env.TON_NETWORK || 'testnet',
+      balance: balance.toFixed(4),
       note: 'Send exact entry fee amount in TON'
     });
   } catch (error) {
@@ -239,12 +254,73 @@ router.get('/payment-address', async (req: Request, res: Response) => {
 });
 
 // ============================================
+// GET /api/ton-racing/wallet-status
+// Get the race wallet status and transaction monitoring info
+// ============================================
+router.get('/wallet-status', async (req: Request, res: Response) => {
+  try {
+    const address = tonTransactions.getWalletAddress();
+    const balance = await tonTransactions.getBalance();
+    const isInitialized = tonTransactions.isInitialized();
+    
+    res.json({
+      success: true,
+      wallet: {
+        address,
+        balance: balance.toFixed(4),
+        balanceTon: balance,
+        isInitialized,
+        network: process.env.TON_NETWORK || 'testnet'
+      },
+      features: {
+        txTracer: true,
+        batchPayouts: true,
+        realTimeMonitoring: true
+      }
+    });
+  } catch (error) {
+    console.error('Wallet status error:', error);
+    res.status(500).json({ error: 'Failed to get wallet status' });
+  }
+});
+
+// ============================================
+// POST /api/ton-racing/verify-payment
+// Verify a TON payment using TxTracer
+// ============================================
+router.post('/verify-payment', async (req: Request, res: Response) => {
+  try {
+    const { txHash, expectedAmount, telegramId } = req.body;
+
+    if (!txHash || !expectedAmount) {
+      return res.status(400).json({ error: 'Missing txHash or expectedAmount' });
+    }
+
+    console.log(`🔍 Verifying payment for ${telegramId}: ${txHash}`);
+
+    const verification = await tonTransactions.verifyRaceEntry(
+      txHash,
+      expectedAmount,
+      telegramId || 'unknown'
+    );
+
+    res.json({
+      success: verification.verified,
+      verification
+    });
+  } catch (error) {
+    console.error('Verify payment error:', error);
+    res.status(500).json({ error: 'Failed to verify payment' });
+  }
+});
+
+// ============================================
 // POST /api/ton-racing/join
 // Join a race lobby (requires TON payment verification)
 // ============================================
 router.post('/join', async (req: Request, res: Response) => {
   try {
-    const { telegramId, username, entryFeeTon, txHash } = req.body;
+    const { telegramId, username, entryFeeTon, txHash, skipVerification } = req.body;
 
     if (!telegramId || !entryFeeTon) {
       return res.status(400).json({ error: 'Missing required fields' });
@@ -270,9 +346,27 @@ router.post('/join', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Already in this lobby' });
     }
 
-    // TODO: Verify TON payment transaction
-    // For now, we'll trust the txHash and verify amount later
-    // In production, you'd verify the transaction on-chain
+    // Verify TON payment using TxTracer (unless skipped for testnet)
+    let paymentVerified = false;
+    if (txHash && !skipVerification) {
+      const verification = await tonTransactions.verifyRaceEntry(
+        txHash,
+        entryFeeTon,
+        String(telegramId)
+      );
+      paymentVerified = verification.verified;
+      
+      if (!paymentVerified) {
+        return res.status(400).json({ 
+          error: 'Payment verification failed',
+          details: verification.error
+        });
+      }
+    } else if (process.env.TON_NETWORK === 'testnet') {
+      // Allow joining without verification on testnet
+      paymentVerified = true;
+      console.log(`⚠️ Testnet mode: skipping payment verification for ${telegramId}`);
+    }
 
     // Add player to lobby
     lobby.players.push({
@@ -707,17 +801,30 @@ async function endRace(entryFeeTon: number) {
     const winnerWallet = walletResult.rows[0]?.ton_wallet_address;
 
     if (winnerWallet && winnerPrize > 0.01) {
-      // Send TON to winner
-      const txResult = await tonWallet.sendTon(winnerWallet, winnerPrize, `Duck Duck Jeep Race Winner! 🏆`);
+      // Use the new batch payout system (single winner for now, but supports multiple)
+      const payoutResult = await tonTransactions.payRaceWinners([
+        {
+          telegramId: winner.telegramId,
+          walletAddress: winnerWallet,
+          prize: winnerPrize,
+          position: 1
+        }
+      ]);
       
-      if (txResult.success) {
-        console.log(`💰 Sent ${winnerPrize} TON to ${winner.username} (${winnerWallet})`);
+      if (payoutResult.success) {
+        console.log(`💰 Sent ${winnerPrize} TON to ${winner.username} via batch payout`);
         
         await query(`
           UPDATE ton_races SET winner_payout_tx = $1, winner_payout_sent = true WHERE id = $2
-        `, [txResult.txHash, lobby.id]);
+        `, [payoutResult.txHash || 'batch', lobby.id]);
       } else {
-        console.error(`Failed to send prize to winner: ${txResult.error}`);
+        console.error(`Failed to send prize to winner: ${payoutResult.error}`);
+        
+        // Fallback to legacy tonWallet service
+        const txResult = await tonWallet.sendTon(winnerWallet, winnerPrize, `Duck Duck Jeep Race Winner! 🏆`);
+        if (txResult.success) {
+          console.log(`💰 Fallback: Sent ${winnerPrize} TON via legacy service`);
+        }
       }
     } else if (!winnerWallet) {
       console.log(`Winner ${winner.username} has no wallet connected - prize held in escrow`);
