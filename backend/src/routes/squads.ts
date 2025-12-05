@@ -221,7 +221,11 @@ router.post('/:squadId/join', async (req: Request, res: Response) => {
     
     if (existingMember.rows.length > 0) {
       await client.query('ROLLBACK');
-      return res.status(400).json({ error: 'Already in a squad' });
+      // Check if it's the same squad
+      if (existingMember.rows[0].squad_id === squadId) {
+        return res.status(400).json({ error: 'You are already a member of this squad' });
+      }
+      return res.status(400).json({ error: 'You must leave your current squad first' });
     }
     
     // Get squad

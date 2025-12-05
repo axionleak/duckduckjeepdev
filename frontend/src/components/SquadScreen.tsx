@@ -509,7 +509,9 @@ export function SquadScreen() {
             
             {/* Squad List */}
             <div className="space-y-3">
-              {filteredSquads.length > 0 ? filteredSquads.map((squad) => (
+              {filteredSquads.length > 0 ? filteredSquads
+                .filter(squad => !mySquad || squad.id !== mySquad.id) // Hide user's own squad
+                .map((squad) => (
                 <motion.div
                   key={squad.id}
                   initial={{ opacity: 0, y: 10 }}
