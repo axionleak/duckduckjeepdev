@@ -59,7 +59,7 @@ const TASKS = {
     rewardType: 'quack',
     target: 1,
     icon: '🐦',
-    url: 'https://x.com/duckduckjeep',
+    url: 'https://x.com/duckduckjeeptel',
   },
   'invite_friend': {
     id: 'invite_friend',

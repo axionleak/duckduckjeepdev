@@ -122,9 +122,28 @@ export function LandingPage() {
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ delay: 1.2 }}
-        className="mt-auto pt-10 text-gray-500 text-sm"
+        className="mt-auto pt-10 text-gray-500 text-sm flex flex-col items-center gap-3"
       >
-        © 2025 Duck Duck Jeep • Play responsibly 🦆
+        <div className="flex items-center gap-4">
+          <a 
+            href="https://t.me/duck_duck_jeep_bot" 
+            target="_blank" 
+            rel="noopener noreferrer"
+            className="hover:text-blue-400 transition-colors"
+          >
+            📱 Telegram
+          </a>
+          <span className="text-gray-700">•</span>
+          <a 
+            href="https://x.com/duckduckjeeptel" 
+            target="_blank" 
+            rel="noopener noreferrer"
+            className="hover:text-blue-400 transition-colors"
+          >
+            🐦 X/Twitter
+          </a>
+        </div>
+        <span>© 2025 Duck Duck Jeep • Play responsibly 🦆</span>
       </motion.footer>
     </div>
   );
