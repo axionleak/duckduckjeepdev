@@ -184,7 +184,7 @@ export function TapArea() {
 
       {/* Tap instruction */}
       <motion.p 
-        className="absolute bottom-8 text-white/60 text-sm"
+        className="absolute bottom-20 text-white/60 text-sm text-center px-4"
         animate={{ opacity: [0.4, 0.8, 0.4] }}
         transition={{ duration: 2, repeat: Infinity }}
       >

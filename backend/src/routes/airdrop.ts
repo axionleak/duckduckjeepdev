@@ -130,6 +130,10 @@ router.post('/claim', async (req: Request, res: Response) => {
     if (!telegramId || !phase) {
       return res.status(400).json({ error: 'telegramId and phase required' });
     }
+
+    if (!walletAddress) {
+      return res.status(400).json({ error: 'Wallet address required' });
+    }
     
     // Check if already claimed
     const existingResult = await query(
@@ -153,13 +157,19 @@ router.post('/claim', async (req: Request, res: Response) => {
     
     const amount = parseInt(eligibilityResult.rows[0].estimated_tokens) || 0;
     
-    // Record claim
+    // Record claim with wallet address
     await query(
-      'INSERT INTO airdrop_claims (telegram_id, phase, amount, claimed_at) VALUES ($1, $2, $3, $4)',
-      [telegramId, phase, amount, Date.now()]
+      'INSERT INTO airdrop_claims (telegram_id, phase, amount, wallet_address, claimed_at) VALUES ($1, $2, $3, $4, $5)',
+      [telegramId, phase, amount, walletAddress, Date.now()]
+    );
+
+    // Also update player's wallet address for future distributions
+    await query(
+      'UPDATE players SET ton_wallet_address = $1 WHERE telegram_id = $2',
+      [walletAddress, telegramId]
     );
     
-    console.log(`🎁 Airdrop claimed: ${telegramId} - Phase ${phase} - ${amount} tokens`);
+    console.log(`🎁 Airdrop claimed: ${telegramId} - Phase ${phase} - ${amount} tokens - Wallet: ${walletAddress.slice(0, 10)}...`);
     
     res.json({
       success: true,

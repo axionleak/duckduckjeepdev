@@ -49,7 +49,7 @@ router.get('/pool', async (req, res) => {
                 total_distributed: pool.total_distributed,
                 last_payout_at: pool.last_payout_at,
                 next_payout_at: nextPayoutDate.toISOString(),
-                payout_schedule: 'Every Monday at 12:01 AM UTC',
+                payout_schedule: 'Distributed every Monday',
             },
         });
     }

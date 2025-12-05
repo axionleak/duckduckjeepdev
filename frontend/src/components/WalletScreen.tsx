@@ -202,8 +202,8 @@ export function WalletScreen() {
               <p className="text-sm text-gray-400">Keep playing to earn more allocation!</p>
             </div>
             <div className="text-right">
-              <p className="text-purple-300 font-bold">Coming Soon</p>
-              <p className="text-xs text-gray-400">Q1 2025</p>
+              <p className="text-purple-300 font-bold">Phase 1 Live</p>
+              <p className="text-xs text-gray-400">Claim in Airdrop tab</p>
             </div>
           </div>
         </motion.div>

@@ -47,7 +47,7 @@ const TASKS = {
         rewardType: 'quack',
         target: 1,
         icon: '📢',
-        url: 'https://t.me/duckduckjeep',
+        url: 'https://t.me/duck_duck_jeep_bot',
     },
     'follow_twitter': {
         id: 'follow_twitter',

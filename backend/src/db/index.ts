@@ -118,10 +118,16 @@ export async function initDatabase(): Promise<void> {
         telegram_id VARCHAR(50) NOT NULL,
         phase VARCHAR(20) NOT NULL,
         amount BIGINT NOT NULL,
+        wallet_address VARCHAR(100),
         claimed_at BIGINT NOT NULL,
         tx_hash VARCHAR(100),
         UNIQUE(telegram_id, phase)
       );
+    `);
+
+    // Add wallet_address column if it doesn't exist
+    await client.query(`
+      ALTER TABLE airdrop_claims ADD COLUMN IF NOT EXISTS wallet_address VARCHAR(100);
     `);
 
     // Create airdrop_eligibility table

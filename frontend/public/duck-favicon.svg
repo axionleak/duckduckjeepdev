@@ -1,0 +1,27 @@
+<svg width="32" height="32" viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Body -->
+  <ellipse cx="100" cy="120" rx="65" ry="55" fill="#FFD93D"/>
+  
+  <!-- Body gradient overlay -->
+  <ellipse cx="100" cy="125" rx="55" ry="45" fill="#FF9500" opacity="0.3"/>
+  
+  <!-- Head -->
+  <circle cx="100" cy="65" r="45" fill="#FFD93D"/>
+  
+  <!-- Cheek highlight -->
+  <ellipse cx="85" cy="75" rx="12" ry="8" fill="white" opacity="0.4"/>
+  
+  <!-- Left Eye -->
+  <ellipse cx="82" cy="55" rx="10" ry="12" fill="white"/>
+  <ellipse cx="84" cy="57" rx="6" ry="7" fill="#1a1a1a"/>
+  <circle cx="86" cy="54" r="2" fill="white"/>
+  
+  <!-- Right Eye -->
+  <ellipse cx="118" cy="55" rx="10" ry="12" fill="white"/>
+  <ellipse cx="120" cy="57" rx="6" ry="7" fill="#1a1a1a"/>
+  <circle cx="122" cy="54" r="2" fill="white"/>
+  
+  <!-- Beak -->
+  <ellipse cx="100" cy="80" rx="18" ry="12" fill="#FF9500"/>
+  <ellipse cx="100" cy="77" rx="14" ry="8" fill="#FFB347"/>
+</svg>

@@ -11,11 +11,15 @@ import {
   Sparkles,
   Trophy,
   Users,
-  Zap
+  Zap,
+  Wallet,
+  CheckCircle
 } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import { airdropApi } from '../api/client';
 import { TelegramDuck } from './TelegramDuck';
+import { useTonConnectUI } from '@tonconnect/ui-react';
+import { claimAirdrop, getWalletInfo } from '../utils/ton';
 
 interface AirdropData {
   points: number;
@@ -53,9 +57,16 @@ const TIER_ALLOCATIONS: Record<string, string> = {
 
 export function AirdropScreen() {
   const { player } = useGameStore();
+  const [tonConnectUI] = useTonConnectUI();
   const [loading, setLoading] = useState(true);
+  const [claiming, setClaiming] = useState(false);
+  const [claimed, setClaimed] = useState(false);
+  const [claimError, setClaimError] = useState<string | null>(null);
   const [airdropData, setAirdropData] = useState<AirdropData | null>(null);
   const [showBreakdown, setShowBreakdown] = useState(false);
+
+  const walletInfo = getWalletInfo(tonConnectUI);
+  const isWalletConnected = !!walletInfo;
 
   useEffect(() => {
     if (player?.telegramId) {
@@ -72,11 +83,43 @@ export function AirdropScreen() {
       if (response.data?.eligibility) {
         setAirdropData(response.data.eligibility);
       }
+      // Check if already claimed
+      if (response.data?.claims && response.data.claims.length > 0) {
+        setClaimed(true);
+      }
     } catch (error) {
       console.error('Failed to fetch airdrop data:', error);
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleClaim = async () => {
+    if (!player?.telegramId || !isWalletConnected || claiming || claimed) return;
+    
+    setClaiming(true);
+    setClaimError(null);
+    
+    try {
+      const result = await claimAirdrop(tonConnectUI, String(player.telegramId), 1);
+      
+      if (result.success) {
+        setClaimed(true);
+        window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success');
+        window.Telegram?.WebApp?.showAlert?.(`🎉 Claimed ${result.claimed?.toLocaleString()} $QUACK tokens!`, () => {});
+      } else {
+        setClaimError(result.error || 'Claim failed');
+        window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('error');
+      }
+    } catch (error: any) {
+      setClaimError(error.message || 'Network error');
+    } finally {
+      setClaiming(false);
+    }
+  };
+
+  const handleConnectWallet = () => {
+    tonConnectUI.openModal();
   };
 
   if (loading) {
@@ -183,6 +226,86 @@ export function AirdropScreen() {
             </div>
           </div>
         </div>
+      </motion.div>
+
+      {/* Claim Section */}
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.15 }}
+        className="bg-gradient-to-r from-green-600/20 to-emerald-600/20 rounded-2xl p-4 mb-6 border border-green-500/30"
+      >
+        <div className="flex items-center gap-3 mb-4">
+          <div className="w-10 h-10 bg-green-500/20 rounded-full flex items-center justify-center">
+            <Gift className="w-5 h-5 text-green-400" />
+          </div>
+          <div>
+            <h3 className="text-white font-bold">Phase 1 Airdrop</h3>
+            <p className="text-sm text-gray-400">
+              {claimed ? 'Already claimed!' : 'Claim your $QUACK tokens'}
+            </p>
+          </div>
+        </div>
+
+        {claimError && (
+          <div className="bg-red-500/20 border border-red-500/30 rounded-lg p-3 mb-4">
+            <p className="text-red-400 text-sm">{claimError}</p>
+          </div>
+        )}
+
+        {isWalletConnected ? (
+          <div>
+            <div className="bg-gray-800/50 rounded-lg p-3 mb-3">
+              <p className="text-xs text-gray-400">Connected Wallet</p>
+              <p className="text-white font-mono text-sm truncate">
+                {walletInfo?.address?.slice(0, 8)}...{walletInfo?.address?.slice(-6)}
+              </p>
+            </div>
+            
+            <button
+              onClick={handleClaim}
+              disabled={claiming || claimed}
+              className={`w-full py-4 rounded-xl font-bold text-lg transition-all ${
+                claimed
+                  ? 'bg-green-600 text-white cursor-default'
+                  : claiming
+                  ? 'bg-gray-600 text-gray-300 cursor-wait'
+                  : 'bg-gradient-to-r from-green-500 to-emerald-500 text-white hover:scale-[1.02] active:scale-[0.98]'
+              }`}
+            >
+              {claimed ? (
+                <span className="flex items-center justify-center gap-2">
+                  <CheckCircle className="w-5 h-5" />
+                  Claimed!
+                </span>
+              ) : claiming ? (
+                <span className="flex items-center justify-center gap-2">
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                  Claiming...
+                </span>
+              ) : (
+                <span className="flex items-center justify-center gap-2">
+                  <Gift className="w-5 h-5" />
+                  Claim {airdropData?.estimatedTokens?.toLocaleString() || 0} $QUACK
+                </span>
+              )}
+            </button>
+          </div>
+        ) : (
+          <button
+            onClick={handleConnectWallet}
+            className="w-full py-4 rounded-xl font-bold text-lg bg-gradient-to-r from-blue-500 to-purple-500 text-white hover:scale-[1.02] active:scale-[0.98] transition-all"
+          >
+            <span className="flex items-center justify-center gap-2">
+              <Wallet className="w-5 h-5" />
+              Connect TON Wallet to Claim
+            </span>
+          </button>
+        )}
+
+        <p className="text-xs text-gray-400 text-center mt-3">
+          💡 Tokens will be distributed after TGE (Token Generation Event)
+        </p>
       </motion.div>
 
       {/* Points Breakdown */}

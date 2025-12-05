@@ -32,6 +32,7 @@ function calculateRank(quack) {
     return { name: 'Bronze Duckling', icon: '🥉' };
 }
 // GET /api/leaderboard/global - Get global leaderboard from database
+// Uses total_taps for fair competition (bonuses don't count)
 router.get('/global', async (req, res) => {
     try {
         const limit = parseInt(req.query.limit) || 100;
@@ -39,20 +40,21 @@ router.get('/global', async (req, res) => {
         const result = await (0, index_js_1.query)(`
       SELECT 
         id, telegram_id, username, quack_balance, 
-        total_earned, selected_duck_id, last_active
+        total_taps, total_earned, selected_duck_id, last_active
       FROM players 
-      ORDER BY quack_balance DESC 
+      ORDER BY total_taps DESC 
       LIMIT $1 OFFSET $2
     `, [limit, offset]);
         const leaderboard = result.rows.map((row, index) => {
-            const totalQuack = parseInt(row.quack_balance) || 0;
-            const rank = calculateRank(totalQuack);
+            const totalTaps = parseInt(row.total_taps) || 0;
+            const rank = calculateRank(totalTaps);
             return {
                 position: index + 1 + offset,
                 playerId: row.id,
                 telegramId: row.telegram_id,
                 username: row.username || `Duck${row.telegram_id?.slice(0, 6)}`,
-                totalQuack,
+                totalQuack: totalTaps, // For display purposes
+                totalTaps,
                 rank: rank.name,
                 rankIcon: rank.icon,
                 duck: row.selected_duck_id || 'snowbird',
@@ -65,7 +67,6 @@ router.get('/global', async (req, res) => {
             success: true,
             leaderboard,
             total,
-            prizes: WEEKLY_PRIZES,
         });
     }
     catch (error) {
@@ -77,12 +78,12 @@ router.get('/global', async (req, res) => {
 router.get('/player/:telegramId', async (req, res) => {
     try {
         const { telegramId } = req.params;
-        // Get player's position using a subquery
+        // Get player's position using a subquery (ranked by total_taps)
         const result = await (0, index_js_1.query)(`
       WITH ranked AS (
         SELECT 
-          telegram_id, username, quack_balance,
-          ROW_NUMBER() OVER (ORDER BY quack_balance DESC) as position
+          telegram_id, username, total_taps, quack_balance,
+          ROW_NUMBER() OVER (ORDER BY total_taps DESC) as position
         FROM players
       )
       SELECT * FROM ranked WHERE telegram_id = $1
@@ -92,16 +93,14 @@ router.get('/player/:telegramId', async (req, res) => {
         }
         const player = result.rows[0];
         const position = parseInt(player.position);
-        const totalQuack = parseInt(player.quack_balance) || 0;
-        const rank = calculateRank(totalQuack);
-        // Find prize tier
-        const prize = WEEKLY_PRIZES.find(p => position <= p.rank);
+        const totalTaps = parseInt(player.total_taps) || 0;
+        const rank = calculateRank(totalTaps);
         // Get nearby players
         const nearbyResult = await (0, index_js_1.query)(`
       WITH ranked AS (
         SELECT 
-          telegram_id, username, quack_balance, selected_duck_id,
-          ROW_NUMBER() OVER (ORDER BY quack_balance DESC) as position
+          telegram_id, username, total_taps, selected_duck_id,
+          ROW_NUMBER() OVER (ORDER BY total_taps DESC) as position
         FROM players
       )
       SELECT * FROM ranked 
@@ -111,7 +110,8 @@ router.get('/player/:telegramId', async (req, res) => {
         const nearbyPlayers = nearbyResult.rows.map(row => ({
             position: parseInt(row.position),
             username: row.username,
-            totalQuack: parseInt(row.quack_balance) || 0,
+            totalQuack: parseInt(row.total_taps) || 0,
+            totalTaps: parseInt(row.total_taps) || 0,
             duck: row.selected_duck_id || 'snowbird',
             isCurrentUser: row.telegram_id === telegramId,
         }));
@@ -120,12 +120,12 @@ router.get('/player/:telegramId', async (req, res) => {
             player: {
                 position,
                 username: player.username,
-                totalQuack,
+                totalQuack: totalTaps,
+                totalTaps,
                 rank: rank.name,
                 rankIcon: rank.icon,
             },
             nearbyPlayers,
-            prize: prize || null,
         });
     }
     catch (error) {
@@ -239,11 +239,61 @@ router.get('/prizes', (_req, res) => {
     res.json({
         success: true,
         prizes: {
-            weekly: WEEKLY_PRIZES,
             weeklyResetIn,
             dailyResetIn,
         },
     });
+});
+// GET /api/leaderboard/friends/:telegramId - Get friends leaderboard
+// Shows the player and all their referrals
+router.get('/friends/:telegramId', async (req, res) => {
+    try {
+        const { telegramId } = req.params;
+        // Get the player's referral code
+        const playerResult = await (0, index_js_1.query)(`
+      SELECT referral_code FROM players WHERE telegram_id = $1
+    `, [telegramId]);
+        if (playerResult.rows.length === 0) {
+            return res.status(404).json({ error: 'Player not found' });
+        }
+        const referralCode = playerResult.rows[0].referral_code;
+        // Get all players who were referred by this user OR the user themselves
+        const result = await (0, index_js_1.query)(`
+      SELECT 
+        telegram_id, username, total_taps, quack_balance, selected_duck_id
+      FROM players 
+      WHERE referred_by = $1 OR telegram_id = $2
+      ORDER BY total_taps DESC
+      LIMIT 100
+    `, [referralCode, telegramId]);
+        const leaderboard = result.rows.map((row, index) => {
+            const totalTaps = parseInt(row.total_taps) || 0;
+            const rank = calculateRank(totalTaps);
+            return {
+                position: index + 1,
+                telegramId: row.telegram_id,
+                username: row.username || `Duck${row.telegram_id?.slice(0, 6)}`,
+                totalQuack: totalTaps,
+                totalTaps,
+                rank: rank.name,
+                rankIcon: rank.icon,
+                duck: row.selected_duck_id || 'snowbird',
+                isCurrentUser: row.telegram_id === telegramId,
+            };
+        });
+        res.json({
+            success: true,
+            leaderboard,
+            total: leaderboard.length,
+            message: leaderboard.length <= 1
+                ? 'Invite friends to see them on your leaderboard!'
+                : null,
+        });
+    }
+    catch (error) {
+        console.error('Friends leaderboard error:', error);
+        res.status(500).json({ error: 'Failed to get friends leaderboard' });
+    }
 });
 exports.default = router;
 //# sourceMappingURL=leaderboard.js.map

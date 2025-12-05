@@ -119,24 +119,55 @@ export async function purchaseWithTON(
   ]);
 }
 
-// Airdrop claim (mock)
+// API URL for backend
+const API_URL = import.meta.env.VITE_API_URL || 'https://duckduckjeep-api-8e2278289f0b.herokuapp.com';
+
+// Airdrop claim - records claim in backend with wallet address
 export async function claimAirdrop(
   tonConnectUI: TonConnectUI,
-  _amount: number
-): Promise<{ success: boolean; hash?: string; error?: string }> {
-  // This would interact with the airdrop contract
-  // For now, returns mock success
+  telegramId: string,
+  phase: number = 1
+): Promise<{ success: boolean; claimed?: number; error?: string }> {
   if (!tonConnectUI.connected) {
     return { success: false, error: 'Wallet not connected' };
   }
 
-  // Mock delay to simulate transaction
-  await new Promise((resolve) => setTimeout(resolve, 1000));
+  const walletAddress = tonConnectUI.wallet?.account?.address;
+  if (!walletAddress) {
+    return { success: false, error: 'Could not get wallet address' };
+  }
 
-  return {
-    success: true,
-    hash: 'mock_hash_' + Date.now(),
-  };
+  try {
+    const response = await fetch(`${API_URL}/api/airdrop/claim`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        telegramId,
+        phase,
+        walletAddress,
+      }),
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      return {
+        success: true,
+        claimed: data.claimed,
+      };
+    } else {
+      return {
+        success: false,
+        error: data.error || 'Claim failed',
+      };
+    }
+  } catch (error: any) {
+    console.error('Airdrop claim error:', error);
+    return {
+      success: false,
+      error: error.message || 'Network error',
+    };
+  }
 }
 
 // Get wallet info
