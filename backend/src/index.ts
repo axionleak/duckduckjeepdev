@@ -37,8 +37,31 @@ initDatabase().catch(err => {
 
 // Middleware
 app.use(helmet());
+
+// CORS configuration - support multiple origins
+const allowedOrigins = [
+  'http://localhost:5173',
+  'https://duckduckjeep.pages.dev',
+  'https://master.duckduckjeep.pages.dev',
+  'https://www.duckduckjeep.com',
+  'https://duckduckjeep.com',
+  process.env.CORS_ORIGIN,
+].filter(Boolean) as string[];
+
 app.use(cors({
-  origin: process.env.CORS_ORIGIN || 'http://localhost:5173',
+  origin: (origin, callback) => {
+    // Allow requests with no origin (mobile apps, curl, etc)
+    if (!origin) return callback(null, true);
+    if (allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+    // Also allow any *.duckduckjeep.pages.dev subdomain
+    if (origin.endsWith('.duckduckjeep.pages.dev')) {
+      return callback(null, true);
+    }
+    console.log('CORS blocked origin:', origin);
+    return callback(null, false);
+  },
   credentials: true,
 }));
 app.use(express.json());
