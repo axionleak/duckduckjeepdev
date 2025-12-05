@@ -1,118 +1,107 @@
 "use strict";
+// Duck Duck Jeep - Referral Routes (Database-backed)
 Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
+const index_js_1 = require("../db/index.js");
 const router = (0, express_1.Router)();
-const referralStore = new Map();
-const codeToPlayer = new Map();
 // Referral bonus configuration
 const REFERRAL_BONUS = {
     REFERRER: 1000, // Bonus for person who referred
     REFEREE: 500, // Bonus for new player who was referred
     PERCENTAGE: 10 // 10% of referee's earnings go to referrer
 };
-// Generate unique referral code
-function generateReferralCode() {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    let code = 'DUCK';
-    for (let i = 0; i < 6; i++) {
-        code += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
-    return code;
-}
-// POST /api/referrals/create - Create referral code for player
-router.post('/create', (req, res) => {
+// GET /api/referrals/:telegramId - Get referral info for player
+router.get('/:telegramId', async (req, res) => {
     try {
-        const { playerId } = req.body;
-        if (!playerId) {
-            return res.status(400).json({ error: 'Player ID required' });
+        const { telegramId } = req.params;
+        const playerResult = await (0, index_js_1.query)(`
+      SELECT id, telegram_id, username, referral_code, referred_by, 
+             referral_count, referral_earnings
+      FROM players 
+      WHERE telegram_id = $1
+    `, [telegramId]);
+        if (playerResult.rows.length === 0) {
+            return res.status(404).json({ error: 'Player not found' });
         }
-        // Check if player already has referral data
-        let referralData = referralStore.get(playerId);
-        if (referralData) {
-            return res.json({
-                referralCode: referralData.referralCode,
-                referrals: referralData.referrals.length,
-                earnings: referralData.referralEarnings
-            });
-        }
-        // Generate new referral code
-        let code = generateReferralCode();
-        while (codeToPlayer.has(code)) {
-            code = generateReferralCode();
-        }
-        referralData = {
-            playerId,
-            referralCode: code,
-            referredBy: null,
-            referrals: [],
-            referralEarnings: 0,
-            createdAt: Date.now()
-        };
-        referralStore.set(playerId, referralData);
-        codeToPlayer.set(code, playerId);
+        const player = playerResult.rows[0];
+        // Get list of referred players
+        const referralsResult = await (0, index_js_1.query)(`
+      SELECT telegram_id, username, quack_balance, created_at
+      FROM players 
+      WHERE referred_by = $1
+      ORDER BY created_at DESC
+      LIMIT 50
+    `, [player.referral_code]);
+        const referrals = referralsResult.rows.map(row => ({
+            username: row.username,
+            quackEarned: parseInt(row.quack_balance) || 0,
+            joinedAt: parseInt(row.created_at) || Date.now(),
+        }));
         res.json({
-            referralCode: code,
-            referralLink: `https://t.me/DuckDuckJeepBot?start=${code}`,
-            referrals: 0,
-            earnings: 0
+            success: true,
+            referralCode: player.referral_code,
+            referralLink: `https://t.me/duck_duck_jeep_bot?start=${player.referral_code}`,
+            referralCount: parseInt(player.referral_count) || 0,
+            referralEarnings: parseInt(player.referral_earnings) || 0,
+            referrals,
+            bonuses: REFERRAL_BONUS,
         });
     }
     catch (error) {
-        console.error('Create referral error:', error);
-        res.status(500).json({ error: 'Failed to create referral code' });
+        console.error('Get referrals error:', error);
+        res.status(500).json({ error: 'Failed to get referral info' });
     }
 });
-// POST /api/referrals/apply - Apply a referral code
-router.post('/apply', (req, res) => {
+// POST /api/referrals/apply - Apply a referral code (called during signup)
+router.post('/apply', async (req, res) => {
     try {
-        const { playerId, referralCode } = req.body;
-        if (!playerId || !referralCode) {
-            return res.status(400).json({ error: 'Player ID and referral code required' });
+        const { telegramId, referralCode } = req.body;
+        if (!telegramId || !referralCode) {
+            return res.status(400).json({ error: 'Telegram ID and referral code required' });
         }
-        // Validate referral code
-        const referrerId = codeToPlayer.get(referralCode);
-        if (!referrerId) {
+        // Find the referrer
+        const referrerResult = await (0, index_js_1.query)(`
+      SELECT id, telegram_id, username, quack_balance
+      FROM players 
+      WHERE referral_code = $1
+    `, [referralCode.toUpperCase()]);
+        if (referrerResult.rows.length === 0) {
             return res.status(400).json({ error: 'Invalid referral code' });
         }
+        const referrer = referrerResult.rows[0];
         // Can't refer yourself
-        if (referrerId === playerId) {
+        if (referrer.telegram_id === telegramId) {
             return res.status(400).json({ error: 'Cannot use your own referral code' });
         }
-        // Get or create referee's data
-        let refereeData = referralStore.get(playerId);
-        if (refereeData?.referredBy) {
+        // Check if player already has a referrer
+        const playerResult = await (0, index_js_1.query)(`
+      SELECT referred_by FROM players WHERE telegram_id = $1
+    `, [telegramId]);
+        if (playerResult.rows.length > 0 && playerResult.rows[0].referred_by) {
             return res.status(400).json({ error: 'Already used a referral code' });
         }
-        if (!refereeData) {
-            let code = generateReferralCode();
-            while (codeToPlayer.has(code)) {
-                code = generateReferralCode();
-            }
-            refereeData = {
-                playerId,
-                referralCode: code,
-                referredBy: referrerId,
-                referrals: [],
-                referralEarnings: 0,
-                createdAt: Date.now()
-            };
-            referralStore.set(playerId, refereeData);
-            codeToPlayer.set(code, playerId);
-        }
-        else {
-            refereeData.referredBy = referrerId;
-        }
-        // Add to referrer's referrals list
-        const referrerData = referralStore.get(referrerId);
-        if (referrerData) {
-            referrerData.referrals.push(playerId);
-            referrerData.referralEarnings += REFERRAL_BONUS.REFERRER;
-        }
+        // Apply referral - give bonuses to both parties
+        await (0, index_js_1.query)(`
+      UPDATE players SET 
+        referred_by = $1,
+        quack_balance = quack_balance + $2,
+        total_earned = total_earned + $2
+      WHERE telegram_id = $3
+    `, [referralCode.toUpperCase(), REFERRAL_BONUS.REFEREE, telegramId]);
+        await (0, index_js_1.query)(`
+      UPDATE players SET 
+        referral_count = referral_count + 1,
+        referral_earnings = referral_earnings + $1,
+        quack_balance = quack_balance + $1,
+        total_earned = total_earned + $1
+      WHERE referral_code = $2
+    `, [REFERRAL_BONUS.REFERRER, referralCode.toUpperCase()]);
+        console.log(`�� Referral applied: ${telegramId} used code ${referralCode}`);
         res.json({
             success: true,
-            referrerBonus: REFERRAL_BONUS.REFERRER,
-            refereeBonus: REFERRAL_BONUS.REFEREE,
-            message: `Successfully applied referral code! You received ${REFERRAL_BONUS.REFEREE} $QUACK!`
+            bonusReceived: REFERRAL_BONUS.REFEREE,
+            referrerBonusReceived: REFERRAL_BONUS.REFERRER,
+            message: `You received ${REFERRAL_BONUS.REFEREE} coins! Your friend also got ${REFERRAL_BONUS.REFERRER} coins.`,
         });
     }
     catch (error) {
@@ -120,86 +109,43 @@ router.post('/apply', (req, res) => {
         res.status(500).json({ error: 'Failed to apply referral code' });
     }
 });
-// GET /api/referrals/:playerId - Get referral stats
-router.get('/:playerId', (req, res) => {
+// GET /api/referrals/stats - Get global referral stats
+router.get('/stats/global', async (_req, res) => {
     try {
-        const { playerId } = req.params;
-        const referralData = referralStore.get(playerId);
-        if (!referralData) {
-            return res.json({
-                referralCode: null,
-                referrals: [],
-                referralCount: 0,
-                earnings: 0,
-                referredBy: null
-            });
-        }
-        res.json({
-            referralCode: referralData.referralCode,
-            referralLink: `https://t.me/DuckDuckJeepBot?start=${referralData.referralCode}`,
-            referrals: referralData.referrals,
-            referralCount: referralData.referrals.length,
-            earnings: referralData.referralEarnings,
-            referredBy: referralData.referredBy
-        });
-    }
-    catch (error) {
-        console.error('Get referrals error:', error);
-        res.status(500).json({ error: 'Failed to get referral data' });
-    }
-});
-// GET /api/referrals/:playerId/leaderboard - Get referral leaderboard
-router.get('/:playerId/leaderboard', (req, res) => {
-    try {
-        // Convert referral store to leaderboard
-        const leaderboard = Array.from(referralStore.values())
-            .map(data => ({
-            playerId: data.playerId,
-            referralCount: data.referrals.length,
-            earnings: data.referralEarnings
-        }))
-            .sort((a, b) => b.referralCount - a.referralCount)
-            .slice(0, 100);
-        // Find current player's rank
-        const { playerId } = req.params;
-        const playerRank = leaderboard.findIndex(p => p.playerId === playerId) + 1;
-        res.json({
-            leaderboard: leaderboard.slice(0, 10),
-            playerRank: playerRank || 'Unranked',
-            totalPlayers: referralStore.size
-        });
-    }
-    catch (error) {
-        console.error('Leaderboard error:', error);
-        res.status(500).json({ error: 'Failed to get leaderboard' });
-    }
-});
-// POST /api/referrals/claim-bonus - Claim accumulated referral bonuses
-router.post('/claim-bonus', (req, res) => {
-    try {
-        const { playerId } = req.body;
-        if (!playerId) {
-            return res.status(400).json({ error: 'Player ID required' });
-        }
-        const referralData = referralStore.get(playerId);
-        if (!referralData) {
-            return res.status(400).json({ error: 'No referral data found' });
-        }
-        const claimable = referralData.referralEarnings;
-        if (claimable <= 0) {
-            return res.status(400).json({ error: 'No bonus to claim' });
-        }
-        // Reset earnings (in real app, would transfer to main balance)
-        referralData.referralEarnings = 0;
+        const statsResult = await (0, index_js_1.query)(`
+      SELECT 
+        COUNT(*) FILTER (WHERE referred_by IS NOT NULL) as total_referrals,
+        SUM(referral_earnings) as total_referral_earnings,
+        MAX(referral_count) as top_referrer_count
+      FROM players
+    `);
+        const stats = statsResult.rows[0];
+        // Get top referrers
+        const topReferrersResult = await (0, index_js_1.query)(`
+      SELECT username, referral_count, referral_earnings
+      FROM players 
+      WHERE referral_count > 0
+      ORDER BY referral_count DESC
+      LIMIT 10
+    `);
+        const topReferrers = topReferrersResult.rows.map(row => ({
+            username: row.username,
+            referralCount: parseInt(row.referral_count),
+            earnings: parseInt(row.referral_earnings),
+        }));
         res.json({
             success: true,
-            claimed: claimable,
-            message: `Claimed ${claimable} $QUACK from referrals!`
+            stats: {
+                totalReferrals: parseInt(stats.total_referrals) || 0,
+                totalEarnings: parseInt(stats.total_referral_earnings) || 0,
+                topReferrerCount: parseInt(stats.top_referrer_count) || 0,
+            },
+            topReferrers,
         });
     }
     catch (error) {
-        console.error('Claim bonus error:', error);
-        res.status(500).json({ error: 'Failed to claim bonus' });
+        console.error('Referral stats error:', error);
+        res.status(500).json({ error: 'Failed to get referral stats' });
     }
 });
 exports.default = router;

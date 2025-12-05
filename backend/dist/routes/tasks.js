@@ -1,529 +1,272 @@
 "use strict";
-// Duck Duck Jeep - Tasks/Missions API Routes
+// Duck Duck Jeep - Tasks Routes (Database-backed)
 Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
+const index_js_1 = require("../db/index.js");
 const router = (0, express_1.Router)();
-// Daily tasks - reset every 24 hours
-const dailyTasks = [
-    {
-        id: 'daily_tap_1000',
+// Task definitions
+const TASKS = {
+    // Daily tasks
+    'daily_tap_100': {
+        id: 'daily_tap_100',
         type: 'daily',
-        title: 'Tap Master',
-        description: 'Tap 1,000 times today',
-        reward: 5000,
-        rewardType: 'coins',
+        name: 'Tap 100 times',
+        description: 'Tap the duck 100 times today',
+        reward: 500,
+        rewardType: 'quack',
+        target: 100,
         icon: '👆',
-        action: 'tap',
-        actionType: 'internal',
-        maxProgress: 1000,
     },
-    {
-        id: 'daily_tap_5000',
+    'daily_tap_500': {
+        id: 'daily_tap_500',
         type: 'daily',
-        title: 'Tap Legend',
-        description: 'Tap 5,000 times today',
-        reward: 25000,
-        rewardType: 'coins',
+        name: 'Tap 500 times',
+        description: 'Tap the duck 500 times today',
+        reward: 2000,
+        rewardType: 'quack',
+        target: 500,
         icon: '🔥',
-        action: 'tap',
-        actionType: 'internal',
-        maxProgress: 5000,
     },
-    {
-        id: 'daily_login',
+    'daily_earn_1000': {
+        id: 'daily_earn_1000',
         type: 'daily',
-        title: 'Daily Check-in',
-        description: 'Open the app today',
+        name: 'Earn 1,000 QUACK',
+        description: 'Earn 1,000 QUACK today',
         reward: 1000,
-        rewardType: 'coins',
-        icon: '📅',
-        action: 'login',
-        actionType: 'internal',
+        rewardType: 'quack',
+        target: 1000,
+        icon: '💰',
     },
-    {
-        id: 'daily_energy',
-        type: 'daily',
-        title: 'Energy Depleter',
-        description: 'Use all your energy 3 times',
-        reward: 10000,
-        rewardType: 'coins',
-        icon: '⚡',
-        action: 'energy',
-        actionType: 'internal',
-        maxProgress: 3,
-    },
-];
-// Social tasks - Telegram channel/community engagement
-const socialTasks = [
-    {
-        id: 'join_channel',
+    // One-time tasks
+    'join_telegram': {
+        id: 'join_telegram',
         type: 'social',
-        title: 'Join Our Channel',
-        description: 'Subscribe to Duck Duck Jeep official channel',
-        reward: 50000,
-        rewardType: 'coins',
+        name: 'Join Telegram Channel',
+        description: 'Join our official Telegram channel',
+        reward: 5000,
+        rewardType: 'quack',
+        target: 1,
         icon: '📢',
-        action: 'https://t.me/DuckDuckJeepOfficial',
-        actionType: 'telegram',
+        url: 'https://t.me/duckduckjeep',
     },
-    {
-        id: 'join_chat',
-        type: 'social',
-        title: 'Join Community Chat',
-        description: 'Join our community discussion group',
-        reward: 25000,
-        rewardType: 'coins',
-        icon: '💬',
-        action: 'https://t.me/DuckDuckJeepChat',
-        actionType: 'telegram',
-    },
-    {
+    'follow_twitter': {
         id: 'follow_twitter',
         type: 'social',
-        title: 'Follow on X',
-        description: 'Follow @DuckDuckJeep on X (Twitter)',
-        reward: 25000,
-        rewardType: 'coins',
+        name: 'Follow on X/Twitter',
+        description: 'Follow Duck Duck Jeep on X',
+        reward: 5000,
+        rewardType: 'quack',
+        target: 1,
         icon: '🐦',
-        action: 'https://x.com/DuckDuckJeep',
-        actionType: 'link',
+        url: 'https://x.com/duckduckjeep',
     },
-    {
-        id: 'subscribe_youtube',
-        type: 'social',
-        title: 'Subscribe on YouTube',
-        description: 'Subscribe to Duck Duck Jeep channel',
-        reward: 30000,
-        rewardType: 'coins',
-        icon: '📺',
-        action: 'https://youtube.com/@DuckDuckJeep',
-        actionType: 'link',
-    },
-    {
-        id: 'share_story',
-        type: 'social',
-        title: 'Share to Story',
-        description: 'Share Duck Duck Jeep to your Telegram story',
-        reward: 20000,
-        rewardType: 'coins',
-        icon: '📱',
-        action: 'share_story',
-        actionType: 'internal',
-    },
-];
-// Partner tasks - Cross-promo with other apps/games (REVENUE GENERATOR)
-// These are the main revenue source - $0.10-$2.00 per install depending on partner
-const partnerTasks = [
-    {
-        id: 'partner_wallet',
-        type: 'partner',
-        title: 'Connect TON Wallet',
-        description: 'Connect your TON wallet to earn bonus',
-        reward: 100000,
-        rewardType: 'coins',
-        icon: '💎',
-        action: 'connect_wallet',
-        actionType: 'internal',
-    },
-    {
-        id: 'partner_premium',
-        type: 'partner',
-        title: 'Telegram Premium',
-        description: 'Have Telegram Premium for exclusive bonus',
-        reward: 50000,
-        rewardType: 'coins',
-        icon: '⭐',
-        action: 'check_premium',
-        actionType: 'internal',
-    },
-    // TOP TIER PARTNERS - High revenue per install
-    {
-        id: 'partner_tonkeeper',
-        type: 'partner',
-        title: 'Install Tonkeeper Wallet',
-        description: 'Download and create a Tonkeeper wallet',
-        reward: 150000,
-        rewardType: 'coins',
-        icon: '💳',
-        action: 'https://tonkeeper.com/',
-        actionType: 'link',
-    },
-    {
-        id: 'partner_blum',
-        type: 'partner',
-        title: 'Play Blum',
-        description: 'Start playing Blum and complete tutorial',
-        reward: 100000,
-        rewardType: 'coins',
-        icon: '🌸',
-        action: 'https://t.me/blum/app?startapp=ref_duckduckjeep',
-        actionType: 'telegram',
-    },
-    {
-        id: 'partner_catizen',
-        type: 'partner',
-        title: 'Play Catizen',
-        description: 'Play Catizen and adopt your first cat',
-        reward: 100000,
-        rewardType: 'coins',
-        icon: '🐱',
-        action: 'https://t.me/catizenbot/gameapp?startapp=r_duckduckjeep',
-        actionType: 'telegram',
-    },
-    {
-        id: 'partner_major',
-        type: 'partner',
-        title: 'Join Major',
-        description: 'Start playing Major game',
-        reward: 80000,
-        rewardType: 'coins',
-        icon: '⭐',
-        action: 'https://t.me/major/start?startapp=duckduckjeep',
-        actionType: 'telegram',
-    },
-    {
-        id: 'partner_tapswap',
-        type: 'partner',
-        title: 'Try TapSwap',
-        description: 'Play TapSwap and tap 100 times',
-        reward: 75000,
-        rewardType: 'coins',
-        icon: '🎯',
-        action: 'https://t.me/tapswap_mirror_1_bot?start=r_duckduckjeep',
-        actionType: 'telegram',
-    },
-    {
-        id: 'partner_yescoin',
-        type: 'partner',
-        title: 'Play Yescoin',
-        description: 'Start playing Yescoin game',
-        reward: 75000,
-        rewardType: 'coins',
-        icon: '✅',
-        action: 'https://t.me/theYescoin_bot/Yescoin?startapp=duckduckjeep',
-        actionType: 'telegram',
-    },
-    {
-        id: 'partner_hamster',
-        type: 'partner',
-        title: 'Play Hamster Kombat',
-        description: 'Play Hamster Kombat and reach level 5',
-        reward: 75000,
-        rewardType: 'coins',
-        icon: '🐹',
-        action: 'https://t.me/hamster_kombat_bot/start?startapp=kentId6917868543',
-        actionType: 'telegram',
-    },
-    {
-        id: 'partner_notcoin',
-        type: 'partner',
-        title: 'Try Notcoin',
-        description: 'Play Notcoin and earn 1000 coins',
-        reward: 50000,
-        rewardType: 'coins',
-        icon: '🪙',
-        action: 'https://t.me/notcoin_bot?start=rp_duckduckjeep',
-        actionType: 'telegram',
-    },
-    // VIDEO PARTNERS - Watch video for rewards
-    {
-        id: 'partner_video_1',
-        type: 'partner',
-        title: 'Watch: Crypto Tips',
-        description: 'Watch a 30 second video about crypto',
-        reward: 25000,
-        rewardType: 'coins',
-        icon: '🎬',
-        action: 'video_crypto_tips',
-        actionType: 'video',
-    },
-    {
-        id: 'partner_video_2',
-        type: 'partner',
-        title: 'Watch: TON Ecosystem',
-        description: 'Learn about the TON blockchain',
-        reward: 25000,
-        rewardType: 'coins',
-        icon: '📹',
-        action: 'video_ton_ecosystem',
-        actionType: 'video',
-    },
-    // EXCHANGE PARTNERS
-    {
-        id: 'partner_binance',
-        type: 'partner',
-        title: 'Create Binance Account',
-        description: 'Sign up on Binance exchange',
-        reward: 200000,
-        rewardType: 'coins',
-        icon: '🟡',
-        action: 'https://accounts.binance.com/register?ref=DUCKDUCKJEEP',
-        actionType: 'link',
-    },
-    {
-        id: 'partner_okx',
-        type: 'partner',
-        title: 'Join OKX',
-        description: 'Create an OKX account',
-        reward: 200000,
-        rewardType: 'coins',
-        icon: '⚫',
-        action: 'https://www.okx.com/join/DUCKDUCKJEEP',
-        actionType: 'link',
-    },
-    {
-        id: 'partner_bybit',
-        type: 'partner',
-        title: 'Join Bybit',
-        description: 'Register on Bybit exchange',
-        reward: 150000,
-        rewardType: 'coins',
-        icon: '🔶',
-        action: 'https://www.bybit.com/invite?ref=DUCKJEEP',
-        actionType: 'link',
-    },
-    // APP INSTALL PARTNERS
-    {
-        id: 'partner_trust_wallet',
-        type: 'partner',
-        title: 'Install Trust Wallet',
-        description: 'Download Trust Wallet app',
-        reward: 100000,
-        rewardType: 'coins',
-        icon: '🛡️',
-        action: 'https://trustwallet.com/download',
-        actionType: 'link',
-    },
-    {
-        id: 'partner_telegram_desktop',
-        type: 'partner',
-        title: 'Use Telegram Desktop',
-        description: 'Install and use Telegram Desktop',
-        reward: 50000,
-        rewardType: 'coins',
-        icon: '💻',
-        action: 'https://desktop.telegram.org/',
-        actionType: 'link',
-    },
-];
-// Achievement tasks - One-time milestones
-const achievementTasks = [
-    {
-        id: 'achieve_10k_taps',
-        type: 'achievement',
-        title: 'Beginner Tapper',
-        description: 'Reach 10,000 total taps',
+    'invite_friend': {
+        id: 'invite_friend',
+        type: 'referral',
+        name: 'Invite a Friend',
+        description: 'Invite your first friend to play',
         reward: 10000,
-        rewardType: 'coins',
-        icon: '🥉',
-        action: 'taps',
-        actionType: 'internal',
-        requirements: { taps: 10000 },
+        rewardType: 'quack',
+        target: 1,
+        icon: '👥',
     },
-    {
-        id: 'achieve_100k_taps',
-        type: 'achievement',
-        title: 'Pro Tapper',
-        description: 'Reach 100,000 total taps',
-        reward: 50000,
-        rewardType: 'coins',
-        icon: '🥈',
-        action: 'taps',
-        actionType: 'internal',
-        requirements: { taps: 100000 },
-    },
-    {
-        id: 'achieve_1m_taps',
-        type: 'achievement',
-        title: 'Tap Legend',
-        description: 'Reach 1,000,000 total taps',
-        reward: 500000,
-        rewardType: 'coins',
-        icon: '🥇',
-        action: 'taps',
-        actionType: 'internal',
-        requirements: { taps: 1000000 },
-    },
-    {
-        id: 'achieve_5_referrals',
-        type: 'achievement',
-        title: 'Friendly Duck',
+    'invite_5_friends': {
+        id: 'invite_5_friends',
+        type: 'referral',
+        name: 'Invite 5 Friends',
         description: 'Invite 5 friends to play',
-        reward: 100000,
-        rewardType: 'coins',
-        icon: '🤝',
-        action: 'referrals',
-        actionType: 'internal',
-        requirements: { referrals: 5 },
+        reward: 50000,
+        rewardType: 'quack',
+        target: 5,
+        icon: '🎉',
     },
-    {
-        id: 'achieve_20_referrals',
+    'reach_level_5': {
+        id: 'reach_level_5',
         type: 'achievement',
-        title: 'Popular Duck',
-        description: 'Invite 20 friends to play',
-        reward: 500000,
-        rewardType: 'coins',
-        icon: '🌟',
-        action: 'referrals',
-        actionType: 'internal',
-        requirements: { referrals: 20 },
+        name: 'Reach Level 5',
+        description: 'Reach player level 5',
+        reward: 10000,
+        rewardType: 'quack',
+        target: 5,
+        icon: '⭐',
     },
-    {
-        id: 'achieve_100_referrals',
+    'earn_100k': {
+        id: 'earn_100k',
         type: 'achievement',
-        title: 'Duck Influencer',
-        description: 'Invite 100 friends to play',
-        reward: 2000000,
-        rewardType: 'coins',
-        icon: '👑',
-        action: 'referrals',
-        actionType: 'internal',
-        requirements: { referrals: 100 },
+        name: 'Earn 100K QUACK',
+        description: 'Earn a total of 100,000 QUACK',
+        reward: 25000,
+        rewardType: 'quack',
+        target: 100000,
+        icon: '🏆',
     },
-];
-// In-memory storage for completed tasks (replace with DB in production)
-const completedTasks = new Map();
-const dailyTaskProgress = new Map();
-// GET /api/tasks - Get all available tasks for a user
-router.get('/:telegramId', (req, res) => {
-    const { telegramId } = req.params;
-    const userCompleted = completedTasks.get(telegramId) || new Set();
-    const userProgress = dailyTaskProgress.get(telegramId) || new Map();
-    const allTasks = [
-        ...dailyTasks.map(t => ({
-            ...t,
-            isCompleted: userCompleted.has(t.id),
-            progress: userProgress.get(t.id) || 0,
-        })),
-        ...socialTasks.map(t => ({
-            ...t,
-            isCompleted: userCompleted.has(t.id),
-        })),
-        ...partnerTasks.map(t => ({
-            ...t,
-            isCompleted: userCompleted.has(t.id),
-        })),
-        ...achievementTasks.map(t => ({
-            ...t,
-            isCompleted: userCompleted.has(t.id),
-        })),
-    ];
-    res.json({
-        tasks: allTasks,
-        dailyReset: getNextDailyReset(),
-        totalCompleted: userCompleted.size,
-        totalRewardsEarned: calculateTotalRewards(userCompleted),
-    });
-});
-// POST /api/tasks/:taskId/claim - Claim a task reward
-router.post('/:telegramId/claim/:taskId', (req, res) => {
-    const { telegramId, taskId } = req.params;
-    // Find the task
-    const allTasks = [...dailyTasks, ...socialTasks, ...partnerTasks, ...achievementTasks];
-    const task = allTasks.find(t => t.id === taskId);
-    if (!task) {
-        return res.status(404).json({ error: 'Task not found' });
-    }
-    // Check if already completed
-    let userCompleted = completedTasks.get(telegramId);
-    if (!userCompleted) {
-        userCompleted = new Set();
-        completedTasks.set(telegramId, userCompleted);
-    }
-    if (userCompleted.has(taskId)) {
-        return res.status(400).json({ error: 'Task already completed' });
-    }
-    // Mark as completed
-    userCompleted.add(taskId);
-    res.json({
-        success: true,
-        reward: task.reward,
-        rewardType: task.rewardType,
-        message: `Claimed ${task.reward.toLocaleString()} ${task.rewardType}!`,
-    });
-});
-// POST /api/tasks/:taskId/progress - Update task progress
-router.post('/:telegramId/progress/:taskId', (req, res) => {
-    const { telegramId, taskId } = req.params;
-    const { progress } = req.body;
-    let userProgress = dailyTaskProgress.get(telegramId);
-    if (!userProgress) {
-        userProgress = new Map();
-        dailyTaskProgress.set(telegramId, userProgress);
-    }
-    const currentProgress = userProgress.get(taskId) || 0;
-    userProgress.set(taskId, currentProgress + (progress || 1));
-    res.json({
-        success: true,
-        taskId,
-        progress: userProgress.get(taskId),
-    });
-});
-// GET /api/tasks/combo - Get today's daily combo
-router.get('/combo/today', (req, res) => {
-    const combo = getDailyCombo();
-    res.json({
-        combo: combo.duckIds,
-        reward: 5000000, // 5M coins like Hamster Kombat
-        expiresAt: getNextDailyReset(),
-    });
-});
-// POST /api/tasks/combo/check - Check if combo is correct
-router.post('/combo/check', (req, res) => {
-    const { telegramId, selectedDucks } = req.body;
-    const combo = getDailyCombo();
-    const isCorrect = selectedDucks.length === 3 &&
-        selectedDucks.every((d) => combo.duckIds.includes(d)) &&
-        combo.duckIds.every((d) => selectedDucks.includes(d));
-    if (isCorrect) {
-        // Mark combo as claimed for today
-        const today = new Date().toISOString().split('T')[0];
-        const comboKey = `combo_${today}`;
-        let userCompleted = completedTasks.get(telegramId);
-        if (!userCompleted) {
-            userCompleted = new Set();
-            completedTasks.set(telegramId, userCompleted);
-        }
-        if (userCompleted.has(comboKey)) {
-            return res.json({ correct: true, alreadyClaimed: true });
-        }
-        userCompleted.add(comboKey);
-        return res.json({
-            correct: true,
-            reward: 5000000,
-            message: 'Congratulations! You found the Daily Combo! +5,000,000 coins!',
-        });
-    }
-    res.json({ correct: false, message: 'Wrong combo, try again!' });
-});
-// Helper functions
+};
 function getNextDailyReset() {
     const now = new Date();
     const tomorrow = new Date(now);
-    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
-    tomorrow.setUTCHours(0, 0, 0, 0);
-    return tomorrow.toISOString();
+    tomorrow.setUTCHours(24, 0, 0, 0);
+    return tomorrow.getTime();
 }
-function calculateTotalRewards(completed) {
-    const allTasks = [...dailyTasks, ...socialTasks, ...partnerTasks, ...achievementTasks];
-    return allTasks
-        .filter(t => completed.has(t.id))
-        .reduce((sum, t) => sum + t.reward, 0);
+function getTodayDate() {
+    return new Date().toISOString().split('T')[0];
 }
-function getDailyCombo() {
-    // Generate deterministic combo based on date
-    const today = new Date().toISOString().split('T')[0];
-    const allDucks = [
-        'freedom', 'rising_sun', 'highland', 'outback', 'carnival',
-        'safari', 'viking', 'pharaoh', 'maple', 'bollywood'
-    ];
-    // Use date as seed for "random" but consistent selection
-    const seed = today.split('-').reduce((a, b) => a + parseInt(b), 0);
-    const shuffled = [...allDucks].sort(() => Math.sin(seed * allDucks.indexOf(allDucks[0])) - 0.5);
-    return {
-        duckIds: shuffled.slice(0, 3),
-        date: today,
-    };
-}
+// GET /api/tasks/:telegramId - Get all tasks with progress
+router.get('/:telegramId', async (req, res) => {
+    try {
+        const { telegramId } = req.params;
+        const today = getTodayDate();
+        // Get completed tasks
+        const completedResult = await (0, index_js_1.query)('SELECT task_id, completed_at FROM tasks_completed WHERE telegram_id = $1', [telegramId]);
+        const completedTasks = new Map(completedResult.rows.map(r => [r.task_id, parseInt(r.completed_at)]));
+        // Get daily progress
+        const progressResult = await (0, index_js_1.query)('SELECT task_id, progress, completed FROM daily_task_progress WHERE telegram_id = $1 AND date = $2', [telegramId, today]);
+        const dailyProgress = new Map(progressResult.rows.map(r => [r.task_id, { progress: r.progress, completed: r.completed }]));
+        // Get player stats for achievement checking
+        const playerResult = await (0, index_js_1.query)('SELECT total_earned, referral_count FROM players WHERE telegram_id = $1', [telegramId]);
+        const player = playerResult.rows[0] || { total_earned: 0, referral_count: 0 };
+        const tasks = Object.values(TASKS).map(task => {
+            const isDaily = task.type === 'daily';
+            const isCompleted = isDaily
+                ? dailyProgress.get(task.id)?.completed || false
+                : completedTasks.has(task.id);
+            let progress = 0;
+            if (isDaily) {
+                progress = dailyProgress.get(task.id)?.progress || 0;
+            }
+            else if (task.id.startsWith('invite')) {
+                progress = Math.min(parseInt(player.referral_count) || 0, task.target);
+            }
+            else if (task.id === 'earn_100k') {
+                progress = Math.min(parseInt(player.total_earned) || 0, task.target);
+            }
+            return {
+                ...task,
+                progress,
+                completed: isCompleted,
+                canClaim: progress >= task.target && !isCompleted,
+            };
+        });
+        // Group by type
+        const grouped = {
+            daily: tasks.filter(t => t.type === 'daily'),
+            social: tasks.filter(t => t.type === 'social'),
+            referral: tasks.filter(t => t.type === 'referral'),
+            achievement: tasks.filter(t => t.type === 'achievement'),
+        };
+        res.json({
+            success: true,
+            tasks: grouped,
+            nextDailyReset: getNextDailyReset(),
+        });
+    }
+    catch (error) {
+        console.error('Get tasks error:', error);
+        res.status(500).json({ error: 'Failed to get tasks' });
+    }
+});
+// POST /api/tasks/:taskId/claim - Claim task reward
+router.post('/:taskId/claim', async (req, res) => {
+    try {
+        const { taskId } = req.params;
+        const { telegramId } = req.body;
+        if (!telegramId) {
+            return res.status(400).json({ error: 'telegramId required' });
+        }
+        const task = TASKS[taskId];
+        if (!task) {
+            return res.status(404).json({ error: 'Task not found' });
+        }
+        const today = getTodayDate();
+        const isDaily = task.type === 'daily';
+        // Check if already claimed
+        if (isDaily) {
+            const result = await (0, index_js_1.query)('SELECT completed FROM daily_task_progress WHERE telegram_id = $1 AND task_id = $2 AND date = $3', [telegramId, taskId, today]);
+            if (result.rows[0]?.completed) {
+                return res.status(400).json({ error: 'Already claimed today' });
+            }
+        }
+        else {
+            const result = await (0, index_js_1.query)('SELECT id FROM tasks_completed WHERE telegram_id = $1 AND task_id = $2', [telegramId, taskId]);
+            if (result.rows.length > 0) {
+                return res.status(400).json({ error: 'Already claimed' });
+            }
+        }
+        // Mark as claimed
+        if (isDaily) {
+            await (0, index_js_1.query)('UPDATE daily_task_progress SET completed = true WHERE telegram_id = $1 AND task_id = $2 AND date = $3', [telegramId, taskId, today]);
+        }
+        else {
+            await (0, index_js_1.query)('INSERT INTO tasks_completed (telegram_id, task_id, completed_at, reward_claimed) VALUES ($1, $2, $3, $4)', [telegramId, taskId, Date.now(), task.reward]);
+        }
+        // Award reward
+        await (0, index_js_1.query)('UPDATE players SET quack_balance = quack_balance + $1, total_earned = total_earned + $1 WHERE telegram_id = $2', [task.reward, telegramId]);
+        console.log('Task completed:', taskId, 'by', telegramId, 'reward:', task.reward);
+        res.json({
+            success: true,
+            reward: task.reward,
+            rewardType: task.rewardType,
+            message: 'Claimed ' + task.reward.toLocaleString() + ' ' + task.rewardType + '!',
+        });
+    }
+    catch (error) {
+        console.error('Claim task error:', error);
+        res.status(500).json({ error: 'Failed to claim task' });
+    }
+});
+// POST /api/tasks/:taskId/progress - Update daily task progress
+router.post('/:taskId/progress', async (req, res) => {
+    try {
+        const { taskId } = req.params;
+        const { telegramId, amount = 1 } = req.body;
+        if (!telegramId) {
+            return res.status(400).json({ error: 'telegramId required' });
+        }
+        const task = TASKS[taskId];
+        if (!task || task.type !== 'daily') {
+            return res.status(400).json({ error: 'Invalid daily task' });
+        }
+        const today = getTodayDate();
+        // Upsert progress
+        const result = await (0, index_js_1.query)(`
+      INSERT INTO daily_task_progress (telegram_id, task_id, progress, target, date, completed)
+      VALUES ($1, $2, $3, $4, $5, false)
+      ON CONFLICT (telegram_id, task_id, date)
+      DO UPDATE SET progress = daily_task_progress.progress + $3
+      RETURNING progress, completed
+    `, [telegramId, taskId, amount, task.target, today]);
+        const { progress, completed } = result.rows[0];
+        const canClaim = progress >= task.target && !completed;
+        res.json({
+            success: true,
+            progress,
+            target: task.target,
+            completed,
+            canClaim,
+        });
+    }
+    catch (error) {
+        console.error('Update progress error:', error);
+        res.status(500).json({ error: 'Failed to update progress' });
+    }
+});
+// GET /api/tasks/stats/:telegramId - Get task stats
+router.get('/stats/:telegramId', async (req, res) => {
+    try {
+        const { telegramId } = req.params;
+        const completedResult = await (0, index_js_1.query)('SELECT COUNT(*) as count, SUM(reward_claimed) as total_rewards FROM tasks_completed WHERE telegram_id = $1', [telegramId]);
+        const stats = completedResult.rows[0];
+        res.json({
+            success: true,
+            stats: {
+                tasksCompleted: parseInt(stats.count) || 0,
+                totalRewards: parseInt(stats.total_rewards) || 0,
+            },
+        });
+    }
+    catch (error) {
+        console.error('Get task stats error:', error);
+        res.status(500).json({ error: 'Failed to get stats' });
+    }
+});
 exports.default = router;
 //# sourceMappingURL=tasks.js.map

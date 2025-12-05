@@ -1,210 +1,180 @@
 "use strict";
-// Duck Duck Jeep - Airdrop Routes
+// Duck Duck Jeep - Airdrop Routes (Database-backed)
 Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
+const index_js_1 = require("../db/index.js");
 const router = (0, express_1.Router)();
-// Airdrop Tiers Configuration
-const AIRDROP_TIERS = [
-    { name: 'Bronze Duckling', minPoints: 0, maxPoints: 99999, allocation: 100 },
-    { name: 'Silver Duck', minPoints: 100000, maxPoints: 499999, allocation: 500 },
-    { name: 'Gold Duck', minPoints: 500000, maxPoints: 1999999, allocation: 2500 },
-    { name: 'Platinum Duck', minPoints: 2000000, maxPoints: 9999999, allocation: 10000 },
-    { name: 'Diamond Duck', minPoints: 10000000, maxPoints: Infinity, allocation: 50000 },
-];
-// Eligibility requirements
-const ELIGIBILITY_REQUIREMENTS = [
-    { id: 'taps', title: 'Total Taps', requirement: 10000, quackReward: 100 },
-    { id: 'coins', title: 'Earn 1M Coins', requirement: 1000000, quackReward: 500 },
-    { id: 'referrals', title: 'Invite 3 Friends', requirement: 3, quackReward: 250 },
-    { id: 'daily', title: 'Play 7 Days', requirement: 7, quackReward: 200 },
-    { id: 'wallet', title: 'Connect TON Wallet', requirement: 1, quackReward: 150 },
-    { id: 'tasks', title: 'Complete 10 Tasks', requirement: 10, quackReward: 300 },
-];
-// In-memory storage (replace with PostgreSQL in production)
-const userAirdropData = new Map();
-// Get user's airdrop eligibility status
-router.get('/eligibility/:telegramId', (req, res) => {
-    const { telegramId } = req.params;
-    // Get or create user data
-    let userData = userAirdropData.get(telegramId);
-    if (!userData) {
-        userData = {
-            totalTaps: 0,
-            totalCoins: 0,
-            referralCount: 0,
-            daysPlayed: 1,
-            walletConnected: false,
-            tasksCompleted: 0,
-            firstPlayDate: Date.now(),
-            lastActiveDate: Date.now(),
-            eligibilityBonus: 0,
-        };
-        userAirdropData.set(telegramId, userData);
-    }
-    // Calculate eligibility progress
-    const eligibility = ELIGIBILITY_REQUIREMENTS.map(req => {
-        let current = 0;
-        switch (req.id) {
-            case 'taps':
-                current = userData.totalTaps;
-                break;
-            case 'coins':
-                current = userData.totalCoins;
-                break;
-            case 'referrals':
-                current = userData.referralCount;
-                break;
-            case 'daily':
-                current = userData.daysPlayed;
-                break;
-            case 'wallet':
-                current = userData.walletConnected ? 1 : 0;
-                break;
-            case 'tasks':
-                current = userData.tasksCompleted;
-                break;
+// Airdrop tiers based on activity
+const AIRDROP_TIERS = {
+    diamond: { minPoints: 100000, multiplier: 5, name: 'Diamond Duck', icon: '💎' },
+    platinum: { minPoints: 50000, multiplier: 3, name: 'Platinum Duck', icon: '🌟' },
+    gold: { minPoints: 25000, multiplier: 2, name: 'Gold Duck', icon: '🥇' },
+    silver: { minPoints: 10000, multiplier: 1.5, name: 'Silver Duck', icon: '🥈' },
+    bronze: { minPoints: 0, multiplier: 1, name: 'Bronze Duckling', icon: '🥉' },
+};
+// Points calculation weights
+const POINT_WEIGHTS = {
+    totalEarned: 0.001, // 1 point per 1000 quack earned
+    tasksCompleted: 100, // 100 points per task
+    referrals: 500, // 500 points per referral
+    daysActive: 50, // 50 points per day played
+    premium: 2000, // 2000 bonus for premium
+};
+function calculateTier(points) {
+    for (const [tier, data] of Object.entries(AIRDROP_TIERS)) {
+        if (points >= data.minPoints) {
+            return { tier, data };
         }
-        const completed = current >= req.requirement;
-        return {
-            ...req,
-            current,
-            completed,
-        };
-    });
-    // Calculate tier
-    const tier = AIRDROP_TIERS.find(t => userData.totalCoins >= t.minPoints && userData.totalCoins <= t.maxPoints) || AIRDROP_TIERS[0];
-    // Calculate bonus from completed eligibility tasks
-    const eligibilityBonus = eligibility
-        .filter(e => e.completed)
-        .reduce((sum, e) => sum + e.quackReward, 0);
-    // Calculate estimated rank (would be from database in production)
-    const estimatedRank = Math.max(1, Math.floor(100000 / (userData.totalCoins + 1)));
-    res.json({
-        success: true,
-        data: {
-            telegramId,
-            tier: {
-                name: tier.name,
-                allocation: tier.allocation,
-                minPoints: tier.minPoints,
-                maxPoints: tier.maxPoints,
+    }
+    return { tier: 'bronze', data: AIRDROP_TIERS.bronze };
+}
+// GET /api/airdrop/:telegramId - Get airdrop eligibility
+router.get('/:telegramId', async (req, res) => {
+    try {
+        const { telegramId } = req.params;
+        // Get player data
+        const playerResult = await (0, index_js_1.query)('SELECT total_earned, referral_count, premium_active, created_at FROM players WHERE telegram_id = $1', [telegramId]);
+        if (playerResult.rows.length === 0) {
+            return res.status(404).json({ error: 'Player not found' });
+        }
+        const player = playerResult.rows[0];
+        // Get tasks completed count
+        const tasksResult = await (0, index_js_1.query)('SELECT COUNT(*) as count FROM tasks_completed WHERE telegram_id = $1', [telegramId]);
+        const tasksCompleted = parseInt(tasksResult.rows[0]?.count) || 0;
+        // Get previous claims
+        const claimsResult = await (0, index_js_1.query)('SELECT phase, amount, claimed_at FROM airdrop_claims WHERE telegram_id = $1', [telegramId]);
+        const claims = claimsResult.rows;
+        // Calculate points
+        const totalEarned = parseInt(player.total_earned) || 0;
+        const referrals = parseInt(player.referral_count) || 0;
+        const daysActive = Math.floor((Date.now() - parseInt(player.created_at)) / 86400000);
+        const isPremium = player.premium_active;
+        const points = Math.floor(totalEarned * POINT_WEIGHTS.totalEarned +
+            tasksCompleted * POINT_WEIGHTS.tasksCompleted +
+            referrals * POINT_WEIGHTS.referrals +
+            daysActive * POINT_WEIGHTS.daysActive +
+            (isPremium ? POINT_WEIGHTS.premium : 0));
+        const { tier, data: tierData } = calculateTier(points);
+        // Estimated tokens (example: 1 point = 10 tokens, multiplied by tier)
+        const baseTokens = points * 10;
+        const estimatedTokens = Math.floor(baseTokens * tierData.multiplier);
+        // Update eligibility in database
+        await (0, index_js_1.query)(`
+      INSERT INTO airdrop_eligibility (telegram_id, total_tasks_completed, total_referrals, total_earned, tier, estimated_tokens, last_calculated)
+      VALUES ($1, $2, $3, $4, $5, $6, $7)
+      ON CONFLICT (telegram_id)
+      DO UPDATE SET total_tasks_completed = $2, total_referrals = $3, total_earned = $4, tier = $5, estimated_tokens = $6, last_calculated = $7
+    `, [telegramId, tasksCompleted, referrals, totalEarned, tier, estimatedTokens, Date.now()]);
+        res.json({
+            success: true,
+            eligibility: {
+                points,
+                tier,
+                tierName: tierData.name,
+                tierIcon: tierData.icon,
+                multiplier: tierData.multiplier,
+                estimatedTokens,
+                breakdown: {
+                    fromEarnings: Math.floor(totalEarned * POINT_WEIGHTS.totalEarned),
+                    fromTasks: tasksCompleted * POINT_WEIGHTS.tasksCompleted,
+                    fromReferrals: referrals * POINT_WEIGHTS.referrals,
+                    fromActivity: daysActive * POINT_WEIGHTS.daysActive,
+                    fromPremium: isPremium ? POINT_WEIGHTS.premium : 0,
+                },
+                nextTier: getNextTier(tier),
+                pointsToNextTier: getPointsToNextTier(points, tier),
             },
-            eligibility,
-            eligibilityBonus,
-            totalAllocation: tier.allocation + eligibilityBonus,
+            claims: claims.map(c => ({
+                phase: c.phase,
+                amount: parseInt(c.amount),
+                claimedAt: parseInt(c.claimed_at),
+            })),
+        });
+    }
+    catch (error) {
+        console.error('Get airdrop error:', error);
+        res.status(500).json({ error: 'Failed to get airdrop data' });
+    }
+});
+// POST /api/airdrop/claim - Claim airdrop (when available)
+router.post('/claim', async (req, res) => {
+    try {
+        const { telegramId, phase, walletAddress } = req.body;
+        if (!telegramId || !phase) {
+            return res.status(400).json({ error: 'telegramId and phase required' });
+        }
+        // Check if already claimed
+        const existingResult = await (0, index_js_1.query)('SELECT id FROM airdrop_claims WHERE telegram_id = $1 AND phase = $2', [telegramId, phase]);
+        if (existingResult.rows.length > 0) {
+            return res.status(400).json({ error: 'Already claimed for this phase' });
+        }
+        // Get eligibility
+        const eligibilityResult = await (0, index_js_1.query)('SELECT estimated_tokens FROM airdrop_eligibility WHERE telegram_id = $1', [telegramId]);
+        if (eligibilityResult.rows.length === 0) {
+            return res.status(400).json({ error: 'Not eligible for airdrop' });
+        }
+        const amount = parseInt(eligibilityResult.rows[0].estimated_tokens) || 0;
+        // Record claim
+        await (0, index_js_1.query)('INSERT INTO airdrop_claims (telegram_id, phase, amount, claimed_at) VALUES ($1, $2, $3, $4)', [telegramId, phase, amount, Date.now()]);
+        console.log(`🎁 Airdrop claimed: ${telegramId} - Phase ${phase} - ${amount} tokens`);
+        res.json({
+            success: true,
+            claimed: amount,
+            phase,
+            message: `Claimed ${amount.toLocaleString()} $QUACK tokens!`,
+        });
+    }
+    catch (error) {
+        console.error('Claim airdrop error:', error);
+        res.status(500).json({ error: 'Failed to claim airdrop' });
+    }
+});
+// GET /api/airdrop/stats - Global airdrop statistics
+router.get('/stats/global', async (_req, res) => {
+    try {
+        const statsResult = await (0, index_js_1.query)(`
+      SELECT 
+        COUNT(*) as total_eligible,
+        SUM(estimated_tokens) as total_tokens,
+        AVG(estimated_tokens) as avg_tokens
+      FROM airdrop_eligibility
+    `);
+        const tierResult = await (0, index_js_1.query)(`
+      SELECT tier, COUNT(*) as count
+      FROM airdrop_eligibility
+      GROUP BY tier
+    `);
+        const stats = statsResult.rows[0];
+        const tierDistribution = {};
+        tierResult.rows.forEach(r => {
+            tierDistribution[r.tier] = parseInt(r.count);
+        });
+        res.json({
+            success: true,
             stats: {
-                totalTaps: userData.totalTaps,
-                totalCoins: userData.totalCoins,
-                referralCount: userData.referralCount,
-                daysPlayed: userData.daysPlayed,
-                tasksCompleted: userData.tasksCompleted,
+                totalEligible: parseInt(stats.total_eligible) || 0,
+                totalTokens: parseInt(stats.total_tokens) || 0,
+                avgTokens: Math.floor(parseFloat(stats.avg_tokens) || 0),
+                tierDistribution,
             },
-            rank: estimatedRank,
-            snapshotDate: '2025-02-01T00:00:00Z', // Example snapshot date
-        },
-    });
-});
-// Update user's activity (called when they tap, earn coins, etc.)
-router.post('/activity/:telegramId', (req, res) => {
-    const { telegramId } = req.params;
-    const { taps, coins, referral, walletConnected, taskCompleted } = req.body;
-    let userData = userAirdropData.get(telegramId);
-    if (!userData) {
-        userData = {
-            totalTaps: 0,
-            totalCoins: 0,
-            referralCount: 0,
-            daysPlayed: 1,
-            walletConnected: false,
-            tasksCompleted: 0,
-            firstPlayDate: Date.now(),
-            lastActiveDate: Date.now(),
-            eligibilityBonus: 0,
-        };
+        });
     }
-    // Update stats
-    if (taps)
-        userData.totalTaps += taps;
-    if (coins)
-        userData.totalCoins += coins;
-    if (referral)
-        userData.referralCount += 1;
-    if (walletConnected)
-        userData.walletConnected = true;
-    if (taskCompleted)
-        userData.tasksCompleted += 1;
-    // Check if new day
-    const lastDate = new Date(userData.lastActiveDate).toDateString();
-    const today = new Date().toDateString();
-    if (lastDate !== today) {
-        userData.daysPlayed += 1;
-        userData.lastActiveDate = Date.now();
+    catch (error) {
+        console.error('Get airdrop stats error:', error);
+        res.status(500).json({ error: 'Failed to get stats' });
     }
-    userAirdropData.set(telegramId, userData);
-    res.json({
-        success: true,
-        data: userData,
-    });
 });
-// Get leaderboard
-router.get('/leaderboard', (req, res) => {
-    const { limit = 100 } = req.query;
-    // Convert to array and sort by total coins
-    const leaderboard = Array.from(userAirdropData.entries())
-        .map(([telegramId, data]) => ({
-        telegramId,
-        totalCoins: data.totalCoins,
-        tier: AIRDROP_TIERS.find(t => data.totalCoins >= t.minPoints && data.totalCoins <= t.maxPoints)?.name || 'Bronze Duckling',
-    }))
-        .sort((a, b) => b.totalCoins - a.totalCoins)
-        .slice(0, Number(limit));
-    res.json({
-        success: true,
-        data: leaderboard,
-    });
-});
-// Get airdrop stats
-router.get('/stats', (_req, res) => {
-    const totalUsers = userAirdropData.size;
-    const totalTaps = Array.from(userAirdropData.values())
-        .reduce((sum, u) => sum + u.totalTaps, 0);
-    const totalCoins = Array.from(userAirdropData.values())
-        .reduce((sum, u) => sum + u.totalCoins, 0);
-    // Count users per tier
-    const tierCounts = AIRDROP_TIERS.map(tier => ({
-        name: tier.name,
-        count: Array.from(userAirdropData.values())
-            .filter(u => u.totalCoins >= tier.minPoints && u.totalCoins <= tier.maxPoints)
-            .length,
-    }));
-    res.json({
-        success: true,
-        data: {
-            totalUsers,
-            totalTaps,
-            totalCoins,
-            tierDistribution: tierCounts,
-            snapshotDate: '2025-02-01T00:00:00Z',
-            tokenSupply: 1000000000,
-            airdropAllocation: 700000000, // 70% for community
-        },
-    });
-});
-// Check if wallet is eligible (for snapshot)
-router.get('/wallet-check/:walletAddress', (req, res) => {
-    const { walletAddress } = req.params;
-    // In production, would check if this wallet is linked to any user
-    // For now, return mock data
-    res.json({
-        success: true,
-        data: {
-            walletAddress,
-            isLinked: false,
-            linkedTelegramId: null,
-            eligibleForClaim: false,
-            allocation: 0,
-        },
-    });
-});
+function getNextTier(currentTier) {
+    const tierOrder = ['bronze', 'silver', 'gold', 'platinum', 'diamond'];
+    const idx = tierOrder.indexOf(currentTier);
+    return idx < tierOrder.length - 1 ? tierOrder[idx + 1] : null;
+}
+function getPointsToNextTier(points, currentTier) {
+    const nextTier = getNextTier(currentTier);
+    if (!nextTier)
+        return 0;
+    const tierData = AIRDROP_TIERS[nextTier];
+    return Math.max(0, tierData.minPoints - points);
+}
 exports.default = router;
 //# sourceMappingURL=airdrop.js.map

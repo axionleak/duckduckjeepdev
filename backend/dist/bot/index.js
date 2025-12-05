@@ -101,6 +101,41 @@ if (exports.bot) {
             `💫 Stars Spent: ${player.totalSpentStars}\n\n` +
             `Use /shop to purchase more!`, { parse_mode: 'Markdown' });
     });
+    // /credit command - Admin only (credit coins for testing)
+    exports.bot.command('credit', async (ctx) => {
+        const ADMIN_IDS = ['7306041271', '8491334918']; // Admin Telegram IDs
+        const userId = ctx.from?.id;
+        console.log('🔐 Credit command from user:', userId, 'Type:', typeof userId);
+        if (!userId || !ADMIN_IDS.includes(String(userId))) {
+            await ctx.reply(`❌ Admin only command (Your ID: ${userId})`);
+            return;
+        }
+        // Parse: /credit [amount] [userId?]
+        const args = ctx.message?.text?.split(' ').slice(1) || [];
+        const amount = parseInt(args[0]) || 10000;
+        const targetId = args[1] || String(userId);
+        const player = await (0, playerStore_js_1.addCoins)(targetId, amount, 0, `admin_credit_${Date.now()}`);
+        if (player) {
+            await ctx.reply(`✅ **Credited ${amount.toLocaleString()} coins**\n\n` +
+                `👤 Player: ${player.username}\n` +
+                `💰 New Balance: ${player.quackBalance.toLocaleString()} coins`, { parse_mode: 'Markdown' });
+        }
+        else {
+            await ctx.reply('❌ Failed to credit coins');
+        }
+    });
+    // /reset command - Admin only (reset player for testing)
+    exports.bot.command('reset', async (ctx) => {
+        const ADMIN_IDS = ['7306041271'];
+        const userId = ctx.from?.id;
+        if (!userId || !ADMIN_IDS.includes(String(userId))) {
+            await ctx.reply('❌ Admin only command');
+            return;
+        }
+        // This will create a fresh player - for now just inform
+        await ctx.reply(`⚠️ To reset your account, the database record needs to be deleted.\n` +
+            `Use /credit to add test coins instead!`);
+    });
     // ============================================
     // Callback Query Handlers (Button Presses)
     // ============================================

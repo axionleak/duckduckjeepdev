@@ -70,6 +70,108 @@ export async function initDatabase(): Promise<void> {
       CREATE INDEX IF NOT EXISTS idx_purchases_player_id ON purchases(player_id);
     `);
 
+    // Create tasks_completed table
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS tasks_completed (
+        id SERIAL PRIMARY KEY,
+        telegram_id VARCHAR(50) NOT NULL,
+        task_id VARCHAR(50) NOT NULL,
+        completed_at BIGINT NOT NULL,
+        reward_claimed BIGINT DEFAULT 0,
+        UNIQUE(telegram_id, task_id)
+      );
+    `);
+
+    // Create daily_task_progress table
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS daily_task_progress (
+        id SERIAL PRIMARY KEY,
+        telegram_id VARCHAR(50) NOT NULL,
+        task_id VARCHAR(50) NOT NULL,
+        progress INT DEFAULT 0,
+        target INT NOT NULL,
+        date DATE NOT NULL,
+        completed BOOLEAN DEFAULT false,
+        UNIQUE(telegram_id, task_id, date)
+      );
+    `);
+
+    // Create airdrop_claims table
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS airdrop_claims (
+        id SERIAL PRIMARY KEY,
+        telegram_id VARCHAR(50) NOT NULL,
+        phase VARCHAR(20) NOT NULL,
+        amount BIGINT NOT NULL,
+        claimed_at BIGINT NOT NULL,
+        tx_hash VARCHAR(100),
+        UNIQUE(telegram_id, phase)
+      );
+    `);
+
+    // Create airdrop_eligibility table
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS airdrop_eligibility (
+        telegram_id VARCHAR(50) PRIMARY KEY,
+        total_tasks_completed INT DEFAULT 0,
+        total_referrals INT DEFAULT 0,
+        total_earned BIGINT DEFAULT 0,
+        tier VARCHAR(20) DEFAULT 'bronze',
+        estimated_tokens BIGINT DEFAULT 0,
+        last_calculated BIGINT
+      );
+    `);
+
+    // Create squads table
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS squads (
+        id VARCHAR(50) PRIMARY KEY,
+        name VARCHAR(100) NOT NULL,
+        tag VARCHAR(10) NOT NULL UNIQUE,
+        description TEXT,
+        leader_id VARCHAR(50) NOT NULL,
+        logo VARCHAR(10) DEFAULT '🦆',
+        member_count INT DEFAULT 1,
+        total_quack BIGINT DEFAULT 0,
+        weekly_quack BIGINT DEFAULT 0,
+        created_at BIGINT NOT NULL,
+        is_public BOOLEAN DEFAULT true
+      );
+    `);
+
+    // Create squad_members table
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS squad_members (
+        id SERIAL PRIMARY KEY,
+        squad_id VARCHAR(50) REFERENCES squads(id) ON DELETE CASCADE,
+        telegram_id VARCHAR(50) NOT NULL,
+        role VARCHAR(20) DEFAULT 'member',
+        contribution BIGINT DEFAULT 0,
+        joined_at BIGINT NOT NULL,
+        UNIQUE(telegram_id)
+      );
+    `);
+
+    // Create squad_invites table
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS squad_invites (
+        id SERIAL PRIMARY KEY,
+        squad_id VARCHAR(50) REFERENCES squads(id) ON DELETE CASCADE,
+        invite_code VARCHAR(20) NOT NULL UNIQUE,
+        created_by VARCHAR(50) NOT NULL,
+        uses INT DEFAULT 0,
+        max_uses INT DEFAULT 100,
+        expires_at BIGINT,
+        created_at BIGINT NOT NULL
+      );
+    `);
+
+    // Create indexes
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_tasks_telegram ON tasks_completed(telegram_id);`);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_daily_tasks_telegram ON daily_task_progress(telegram_id, date);`);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_squad_members_squad ON squad_members(squad_id);`);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_squad_members_telegram ON squad_members(telegram_id);`);
+
     console.log('✅ Database tables initialized');
   } catch (error) {
     console.error('❌ Database initialization error:', error);
