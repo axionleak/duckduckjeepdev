@@ -232,12 +232,24 @@ export async function initDatabase(): Promise<void> {
         total_entries INT DEFAULT 0,
         pool_amount BIGINT DEFAULT 0,
         status VARCHAR(20) DEFAULT 'active',
+        ready_count INT DEFAULT 0,
+        countdown_started_at BIGINT,
         winner_telegram_id VARCHAR(50),
         winner_amount BIGINT DEFAULT 0,
         house_amount BIGINT DEFAULT 0,
         created_at BIGINT NOT NULL,
         completed_at BIGINT
       );
+    `);
+
+    // Add ready columns if they don't exist
+    await client.query(`
+      DO $$ 
+      BEGIN 
+        BEGIN ALTER TABLE lottery_rounds ADD COLUMN ready_count INT DEFAULT 0; EXCEPTION WHEN duplicate_column THEN NULL; END;
+        BEGIN ALTER TABLE lottery_rounds ADD COLUMN countdown_started_at BIGINT; EXCEPTION WHEN duplicate_column THEN NULL; END;
+        BEGIN ALTER TABLE lottery_entries ADD COLUMN is_ready BOOLEAN DEFAULT false; EXCEPTION WHEN duplicate_column THEN NULL; END;
+      END $$;
     `);
 
     // Create lottery_entries table
@@ -247,6 +259,7 @@ export async function initDatabase(): Promise<void> {
         round_id INT NOT NULL REFERENCES lottery_rounds(id),
         telegram_id VARCHAR(50) NOT NULL,
         entry_count INT DEFAULT 1,
+        is_ready BOOLEAN DEFAULT false,
         created_at BIGINT NOT NULL,
         UNIQUE(round_id, telegram_id)
       );

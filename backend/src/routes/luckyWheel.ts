@@ -1,5 +1,5 @@
 // Duck Duck Jeep - Lucky Wheel / Group Lottery Routes
-// 50 players buy in with Stars
+// Minimum 50 players, no maximum - Ready + Countdown system
 // From the 70% we receive (after Telegram's 30%):
 // - 40% to business (you)
 // - 30% to winner
@@ -12,6 +12,9 @@ const router = Router();
 
 // Lottery configuration
 const MIN_PLAYERS = 50;
+const READY_THRESHOLD = 80; // 80% of players must be ready to start countdown
+const COUNTDOWN_SECONDS = 60; // 60 second countdown before spin
+const MIN_READY_PLAYERS = 40; // Or at least 40 ready players
 const SPIN_COST_STARS = 10; // 10 Telegram Stars per entry
 // From our 70% (after Telegram takes 30%):
 // You get 40% → ~57% of what we receive (40/70)
@@ -27,11 +30,11 @@ router.get('/status/:telegramId', async (req: Request, res: Response) => {
   try {
     const { telegramId } = req.params;
 
-    // Get current active round
+    // Get current active round (or countdown)
     const roundResult = await query(`
-      SELECT id, total_entries, pool_amount, status, created_at
+      SELECT id, total_entries, pool_amount, status, ready_count, countdown_started_at, created_at
       FROM lottery_rounds
-      WHERE status = 'active'
+      WHERE status IN ('active', 'countdown')
       ORDER BY created_at DESC
       LIMIT 1
     `);
@@ -41,27 +44,29 @@ router.get('/status/:telegramId', async (req: Request, res: Response) => {
     // If no active round, create one
     if (!currentRound) {
       const newRoundResult = await query(`
-        INSERT INTO lottery_rounds (total_entries, pool_amount, status, created_at)
-        VALUES (0, 0, 'active', $1)
-        RETURNING id, total_entries, pool_amount, status, created_at
+        INSERT INTO lottery_rounds (total_entries, pool_amount, status, ready_count, created_at)
+        VALUES (0, 0, 'active', 0, $1)
+        RETURNING id, total_entries, pool_amount, status, ready_count, countdown_started_at, created_at
       `, [Date.now()]);
       currentRound = newRoundResult.rows[0];
     }
 
-    // Check if player has entered this round
+    // Check if player has entered this round and if they're ready
     const entryResult = await query(`
-      SELECT id, entry_count FROM lottery_entries
+      SELECT id, entry_count, is_ready FROM lottery_entries
       WHERE round_id = $1 AND telegram_id = $2
     `, [currentRound.id, telegramId]);
 
     const hasEntered = entryResult.rows.length > 0;
     const playerEntries = parseInt(entryResult.rows[0]?.entry_count) || 0;
+    const playerIsReady = entryResult.rows[0]?.is_ready || false;
 
     // Get all participants in this round
     const participantsResult = await query(`
       SELECT 
         le.telegram_id,
         le.entry_count,
+        le.is_ready,
         p.username
       FROM lottery_entries le
       JOIN players p ON p.telegram_id = le.telegram_id
@@ -100,6 +105,21 @@ router.get('/status/:telegramId', async (req: Request, res: Response) => {
     const poolAmount = parseInt(currentRound.pool_amount) || 0;
     const potentialWinnings = Math.floor(poolAmount * (WINNER_PERCENTAGE / 100));
     const entriesNeeded = Math.max(0, MIN_PLAYERS - totalEntries);
+    const readyCount = parseInt(currentRound.ready_count) || 0;
+    
+    // Calculate ready percentage and countdown status
+    const readyPercentage = totalEntries > 0 ? (readyCount / totalEntries) * 100 : 0;
+    const canStartCountdown = totalEntries >= MIN_PLAYERS && 
+                              (readyPercentage >= READY_THRESHOLD || readyCount >= MIN_READY_PLAYERS);
+    
+    // Calculate countdown remaining time
+    let countdownRemaining: number | null = null;
+    let countdownEndsAt: number | null = null;
+    
+    if (currentRound.status === 'countdown' && currentRound.countdown_started_at) {
+      countdownEndsAt = parseInt(currentRound.countdown_started_at) + (COUNTDOWN_SECONDS * 1000);
+      countdownRemaining = Math.max(0, Math.floor((countdownEndsAt - Date.now()) / 1000));
+    }
 
     res.json({
       success: true,
@@ -113,16 +133,28 @@ router.get('/status/:telegramId', async (req: Request, res: Response) => {
         minPlayers: MIN_PLAYERS,
         spinCost: SPIN_COST_STARS,
         winnerPercentage: WINNER_PERCENTAGE,
+        // New ready/countdown fields
+        readyCount,
+        readyPercentage: readyPercentage.toFixed(1),
+        readyThreshold: READY_THRESHOLD,
+        minReadyPlayers: MIN_READY_PLAYERS,
+        canStartCountdown,
+        status: currentRound.status,
+        countdownSeconds: COUNTDOWN_SECONDS,
+        countdownRemaining,
+        countdownEndsAt,
       },
       player: {
         hasEntered,
         entryCount: playerEntries,
+        isReady: playerIsReady,
         winChance: totalEntries > 0 ? ((playerEntries / totalEntries) * 100).toFixed(2) : '0',
       },
       participants: participantsResult.rows.map(p => ({
         telegramId: p.telegram_id,
         username: p.username || `Duck${p.telegram_id?.slice(0, 6)}`,
         entries: parseInt(p.entry_count),
+        isReady: p.is_ready || false,
       })),
       history: historyResult.rows.map(h => ({
         roundId: h.round_id,
@@ -208,16 +240,7 @@ router.post('/enter', async (req: Request, res: Response) => {
 
     console.log(`🎰 Lottery entry: ${telegramId} bought ${entries} entries. Round ${round.id}: ${totalEntries}/${MIN_PLAYERS} entries`);
 
-    // Check if we should trigger the draw
-    let drawResult = null;
-    if (totalEntries >= MIN_PLAYERS) {
-      try {
-        drawResult = await triggerDraw(round.id);
-      } catch (e) {
-        console.error('Auto-draw failed:', e);
-      }
-    }
-
+    // No auto-draw here - spin only happens after ready + countdown
     res.json({
       success: true,
       entriesAdded: entries,
@@ -228,11 +251,116 @@ router.post('/enter', async (req: Request, res: Response) => {
         potentialWinnings: Math.floor(poolAmount * (WINNER_PERCENTAGE / 100)),
         isReady: totalEntries >= MIN_PLAYERS,
       },
-      draw: drawResult,
     });
   } catch (error) {
     console.error('Enter lottery error:', error);
     res.status(500).json({ error: 'Failed to enter lottery' });
+  }
+});
+
+// ============================================
+// POST /api/lucky-wheel/ready
+// Mark player as ready to watch the spin
+// ============================================
+router.post('/ready', async (req: Request, res: Response) => {
+  try {
+    const { telegramId } = req.body;
+
+    if (!telegramId) {
+      return res.status(400).json({ error: 'Missing telegramId' });
+    }
+
+    // Get current active round
+    const roundResult = await query(`
+      SELECT id, total_entries, pool_amount, status, ready_count
+      FROM lottery_rounds
+      WHERE status IN ('active', 'countdown')
+      ORDER BY created_at DESC
+      LIMIT 1
+    `);
+
+    const round = roundResult.rows[0];
+    if (!round) {
+      return res.status(400).json({ error: 'No active lottery round' });
+    }
+
+    // Check if player has entered
+    const entryResult = await query(`
+      SELECT id, is_ready FROM lottery_entries
+      WHERE round_id = $1 AND telegram_id = $2
+    `, [round.id, telegramId]);
+
+    if (entryResult.rows.length === 0) {
+      return res.status(400).json({ error: 'You must enter the lottery first' });
+    }
+
+    const entry = entryResult.rows[0];
+    if (entry.is_ready) {
+      return res.json({ success: true, message: 'Already marked as ready', alreadyReady: true });
+    }
+
+    // Mark player as ready
+    await query(`
+      UPDATE lottery_entries SET is_ready = true WHERE id = $1
+    `, [entry.id]);
+
+    // Increment ready count on round
+    const updatedRound = await query(`
+      UPDATE lottery_rounds 
+      SET ready_count = ready_count + 1
+      WHERE id = $1
+      RETURNING total_entries, ready_count, status
+    `, [round.id]);
+
+    const totalEntries = parseInt(updatedRound.rows[0].total_entries);
+    const readyCount = parseInt(updatedRound.rows[0].ready_count);
+    const currentStatus = updatedRound.rows[0].status;
+    const readyPercentage = totalEntries > 0 ? (readyCount / totalEntries) * 100 : 0;
+
+    console.log(`🙋 Player ${telegramId} ready! ${readyCount}/${totalEntries} ready (${readyPercentage.toFixed(1)}%)`);
+
+    // Check if we should start countdown
+    let countdownStarted = false;
+    let countdownEndsAt: number | null = null;
+    
+    if (currentStatus === 'active' && totalEntries >= MIN_PLAYERS) {
+      // Start countdown if 80% ready OR 40+ ready
+      if (readyPercentage >= READY_THRESHOLD || readyCount >= MIN_READY_PLAYERS) {
+        const now = Date.now();
+        countdownEndsAt = now + (COUNTDOWN_SECONDS * 1000);
+        
+        await query(`
+          UPDATE lottery_rounds 
+          SET status = 'countdown', countdown_started_at = $1
+          WHERE id = $2
+        `, [now, round.id]);
+        
+        countdownStarted = true;
+        console.log(`⏱️ Countdown started! Spin at ${new Date(countdownEndsAt).toISOString()}`);
+        
+        // Schedule the draw
+        setTimeout(async () => {
+          try {
+            await triggerDraw(round.id);
+          } catch (e) {
+            console.error('Scheduled draw failed:', e);
+          }
+        }, COUNTDOWN_SECONDS * 1000);
+      }
+    }
+
+    res.json({
+      success: true,
+      message: 'Marked as ready!',
+      readyCount,
+      totalEntries,
+      readyPercentage: readyPercentage.toFixed(1),
+      countdownStarted,
+      countdownEndsAt,
+    });
+  } catch (error) {
+    console.error('Mark ready error:', error);
+    res.status(500).json({ error: 'Failed to mark as ready' });
   }
 });
 

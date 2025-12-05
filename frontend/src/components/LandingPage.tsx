@@ -59,7 +59,7 @@ export function LandingPage() {
         transition={{ delay: 0.3 }}
         className="text-yellow-400 text-lg mb-8 text-center"
       >
-        The Ultimate Tap-to-Earn Game on Telegram
+        Telegram's First Tap-to-Earn Game for Duck Conservation 🦆💚
       </motion.p>
 
       {/* CTA Button */}

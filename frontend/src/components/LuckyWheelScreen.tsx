@@ -1,5 +1,5 @@
 // Duck Duck Jeep - Lucky Wheel / Group Lottery Screen
-// 50 players buy in, random winner gets 70% of pool
+// Minimum 50 players to start, no maximum - random winner gets 70% of pool
 
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -18,12 +18,23 @@ interface LotteryRound {
   minPlayers: number;
   spinCost: number;
   winnerPercentage: number;
+  // Ready/Countdown fields
+  readyCount: number;
+  readyPercentage: string;
+  readyThreshold: number;
+  minReadyPlayers: number;
+  canStartCountdown: boolean;
+  status: 'active' | 'countdown' | 'completed';
+  countdownSeconds: number;
+  countdownRemaining: number | null;
+  countdownEndsAt: number | null;
 }
 
 interface Participant {
   telegramId: string;
   username: string;
   entries: number;
+  isReady: boolean;
 }
 
 interface DrawResult {
@@ -57,8 +68,10 @@ interface HistoryEntry {
 export function LuckyWheelScreen() {
   const [loading, setLoading] = useState(true);
   const [entering, setEntering] = useState(false);
+  const [markingReady, setMarkingReady] = useState(false);
   const [round, setRound] = useState<LotteryRound | null>(null);
   const [playerEntries, setPlayerEntries] = useState(0);
+  const [playerIsReady, setPlayerIsReady] = useState(false);
   const [winChance, setWinChance] = useState('0');
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
@@ -66,6 +79,7 @@ export function LuckyWheelScreen() {
   const [showHistory, setShowHistory] = useState(false);
   const [drawResult, setDrawResult] = useState<DrawResult | null>(null);
   const [entriesToBuy, setEntriesToBuy] = useState(1);
+  const [countdownSeconds, setCountdownSeconds] = useState<number | null>(null);
   
   const { player, addQuack } = useGameStore();
 
@@ -77,6 +91,25 @@ export function LuckyWheelScreen() {
     }
   }, [player?.telegramId]);
 
+  // Countdown timer effect
+  useEffect(() => {
+    if (round?.status === 'countdown' && round.countdownRemaining !== null) {
+      setCountdownSeconds(round.countdownRemaining);
+      
+      const timer = setInterval(() => {
+        setCountdownSeconds(prev => {
+          if (prev === null || prev <= 0) {
+            clearInterval(timer);
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+      
+      return () => clearInterval(timer);
+    }
+  }, [round?.status, round?.countdownRemaining]);
+
   const fetchStatus = async () => {
     try {
       const response = await fetch(`${API_URL}/api/lucky-wheel/status/${player?.telegramId}`);
@@ -85,6 +118,7 @@ export function LuckyWheelScreen() {
       if (data.success) {
         setRound(data.round);
         setPlayerEntries(data.player.entryCount);
+        setPlayerIsReady(data.player.isReady);
         setWinChance(data.player.winChance);
         setParticipants(data.participants);
         setHistory(data.history);
@@ -94,6 +128,42 @@ export function LuckyWheelScreen() {
       console.error('Failed to fetch lottery status:', error);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const markReady = async () => {
+    if (markingReady || !round || playerIsReady) return;
+    
+    setMarkingReady(true);
+    window.Telegram?.WebApp?.HapticFeedback?.impactOccurred('medium');
+
+    try {
+      const response = await fetch(`${API_URL}/api/lucky-wheel/ready`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          telegramId: String(player?.telegramId),
+        }),
+      });
+
+      const data = await response.json();
+      
+      if (data.success) {
+        window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success');
+        setPlayerIsReady(true);
+        
+        // If countdown started, update state
+        if (data.countdownStarted) {
+          fetchStatus();
+        }
+      } else {
+        window.Telegram?.WebApp?.showAlert?.(data.error || 'Failed to mark ready', () => {});
+      }
+    } catch (error) {
+      console.error('Failed to mark ready:', error);
+      window.Telegram?.WebApp?.showAlert?.('Network error', () => {});
+    } finally {
+      setMarkingReady(false);
     }
   };
 
@@ -227,7 +297,7 @@ export function LuckyWheelScreen() {
       <div className="text-center p-6 text-white">
         <div className="text-5xl mb-2">🎰</div>
         <h1 className="text-3xl font-bold">Lucky Lottery</h1>
-        <p className="text-purple-200">50 players enter, 1 winner takes 70%!</p>
+        <p className="text-purple-200">Min 50 players, no limit — 1 winner takes 70%!</p>
       </div>
 
       {/* Current Round Card */}
@@ -252,9 +322,9 @@ export function LuckyWheelScreen() {
           <div className="flex justify-between text-sm text-purple-200 mb-2">
             <span className="flex items-center gap-1">
               <Users className="w-4 h-4" />
-              {round?.totalEntries || 0} / {round?.minPlayers || 50} entries
+              {round?.totalEntries || 0} entries (min {round?.minPlayers || 50})
             </span>
-            <span>{round?.entriesNeeded || 50} more needed</span>
+            <span>{(round?.entriesNeeded ?? 0) > 0 ? `${round?.entriesNeeded} more to start` : '✅ Entries met!'}</span>
           </div>
           <div className="h-4 bg-white/20 rounded-full overflow-hidden">
             <motion.div
@@ -268,10 +338,74 @@ export function LuckyWheelScreen() {
               }`}
             />
           </div>
-          {round?.isReady && (
-            <p className="text-green-400 text-center mt-2 font-bold animate-pulse">
-              🎲 Drawing winner now...
-            </p>
+          
+          {/* Ready Status Section */}
+          {round?.isReady && round?.status !== 'countdown' && (
+            <div className="mt-4 bg-white/10 rounded-xl p-4">
+              <div className="flex justify-between text-sm text-purple-200 mb-2">
+                <span>🙋 Players Ready</span>
+                <span>{round.readyCount}/{round.totalEntries} ({round.readyPercentage}%)</span>
+              </div>
+              <div className="h-2 bg-white/20 rounded-full overflow-hidden mb-3">
+                <motion.div
+                  animate={{ width: `${parseFloat(round.readyPercentage)}%` }}
+                  className="h-full rounded-full bg-gradient-to-r from-green-400 to-emerald-500"
+                />
+              </div>
+              
+              {/* Ready Button */}
+              {playerEntries > 0 && !playerIsReady && (
+                <button
+                  onClick={markReady}
+                  disabled={markingReady}
+                  className="w-full py-3 bg-gradient-to-r from-green-400 to-emerald-500 rounded-xl font-bold text-gray-900 hover:scale-[1.02] active:scale-[0.98] transition-all"
+                >
+                  {markingReady ? (
+                    <span className="flex items-center justify-center gap-2">
+                      <Loader2 className="w-5 h-5 animate-spin" />
+                      Marking Ready...
+                    </span>
+                  ) : (
+                    <span>🙋 I&apos;m Ready to Watch!</span>
+                  )}
+                </button>
+              )}
+              
+              {playerIsReady && (
+                <div className="text-center text-green-400 font-bold">
+                  ✅ You&apos;re Ready! Waiting for others...
+                </div>
+              )}
+              
+              <p className="text-center text-purple-200 text-xs mt-2">
+                Spin starts when {round.readyThreshold}% ready or {round.minReadyPlayers}+ players ready
+              </p>
+            </div>
+          )}
+          
+          {/* Countdown Timer */}
+          {round?.status === 'countdown' && countdownSeconds !== null && (
+            <motion.div
+              initial={{ scale: 0.9 }}
+              animate={{ scale: 1 }}
+              className="mt-4 bg-gradient-to-r from-orange-500 to-red-500 rounded-xl p-6 text-center"
+            >
+              <p className="text-white text-lg mb-2">🎰 SPIN COUNTDOWN!</p>
+              <p className="text-5xl font-bold text-white mb-2">
+                {countdownSeconds}
+              </p>
+              <p className="text-orange-100 text-sm">
+                seconds until the wheel spins!
+              </p>
+              {!playerIsReady && playerEntries > 0 && (
+                <button
+                  onClick={markReady}
+                  className="mt-3 px-6 py-2 bg-white/20 rounded-lg text-white font-bold hover:bg-white/30"
+                >
+                  🙋 Mark Ready
+                </button>
+              )}
+            </motion.div>
           )}
         </div>
 
@@ -314,9 +448,9 @@ export function LuckyWheelScreen() {
           
           <button
             onClick={enterLottery}
-            disabled={entering || round?.isReady}
+            disabled={entering || round?.status === 'countdown'}
             className={`w-full py-4 rounded-xl font-bold text-lg transition-all ${
-              entering || round?.isReady
+              entering || round?.status === 'countdown'
                 ? 'bg-gray-500 text-gray-300 cursor-not-allowed'
                 : 'bg-gradient-to-r from-yellow-400 to-orange-500 text-gray-900 hover:scale-[1.02] active:scale-[0.98]'
             }`}
@@ -326,8 +460,8 @@ export function LuckyWheelScreen() {
                 <Loader2 className="w-5 h-5 animate-spin" />
                 Entering...
               </span>
-            ) : round?.isReady ? (
-              'Drawing in progress...'
+            ) : round?.status === 'countdown' ? (
+              'Spin in progress...'
             ) : (
               <span className="flex items-center justify-center gap-2">
                 <Ticket className="w-5 h-5" />
@@ -395,6 +529,9 @@ export function LuckyWheelScreen() {
                   <span className="text-white">{p.username}</span>
                   {p.telegramId === String(player?.telegramId) && (
                     <span className="text-xs bg-yellow-500 text-gray-900 px-2 py-0.5 rounded-full">YOU</span>
+                  )}
+                  {p.isReady && round?.isReady && (
+                    <span className="text-green-400 text-sm">✅</span>
                   )}
                 </div>
                 <span className="text-yellow-400 font-bold">{p.entries}x</span>

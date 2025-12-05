@@ -5,7 +5,6 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useGameStore } from '../store/gameStore';
 import { tasksApi } from '../api/client';
 import { Loader2, CheckCircle, Clock, ExternalLink, Heart } from 'lucide-react';
-import { ConservationBanner } from './ConservationScreen';
 
 interface Task {
   id: string;
