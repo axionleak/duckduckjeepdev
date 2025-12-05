@@ -420,6 +420,31 @@ async function initDatabase() {
       VALUES (1, 0, 0, EXTRACT(EPOCH FROM NOW()) * 1000)
       ON CONFLICT (id) DO NOTHING;
     `);
+        // Create conservation_boost table - tracks 20% conservation periods
+        await client.query(`
+      CREATE TABLE IF NOT EXISTS conservation_boost (
+        id SERIAL PRIMARY KEY,
+        triggered_by VARCHAR(50) NOT NULL,
+        box_number INT NOT NULL,
+        boost_percentage INT DEFAULT 20,
+        started_at BIGINT NOT NULL,
+        expires_at BIGINT NOT NULL
+      );
+    `);
+        // Create global_stats table for tracking global counts
+        await client.query(`
+      CREATE TABLE IF NOT EXISTS global_stats (
+        id VARCHAR(50) PRIMARY KEY,
+        value BIGINT DEFAULT 0,
+        last_updated BIGINT
+      );
+    `);
+        // Initialize global box count if not exists
+        await client.query(`
+      INSERT INTO global_stats (id, value, last_updated)
+      VALUES ('total_boxes_opened', 0, EXTRACT(EPOCH FROM NOW()) * 1000)
+      ON CONFLICT (id) DO NOTHING;
+    `);
         // Create conservation_contributions table - tracks individual contributions
         await client.query(`
       CREATE TABLE IF NOT EXISTS conservation_contributions (

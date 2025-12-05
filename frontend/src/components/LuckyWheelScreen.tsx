@@ -81,7 +81,7 @@ export function LuckyWheelScreen() {
   const [entriesToBuy, setEntriesToBuy] = useState(1);
   const [countdownSeconds, setCountdownSeconds] = useState<number | null>(null);
   
-  const { player, addQuack } = useGameStore();
+  const { player } = useGameStore();
 
   useEffect(() => {
     if (player?.telegramId) {

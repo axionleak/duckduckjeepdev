@@ -1,8 +1,9 @@
 // Duck Duck Jeep - Mystery Box Screen Component
+// Every 100th box opened triggers 20% conservation for 2 hours!
 
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Gift, Sparkles } from 'lucide-react';
+import { Gift, Sparkles, Heart, Timer } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://duckduckjeep-api-8e2278289f0b.herokuapp.com';
@@ -25,13 +26,24 @@ interface BoxReward {
   isJackpot: boolean;
 }
 
+interface BoxStats {
+  totalBoxesOpened: number;
+  boxesUntilBoost: number;
+  conservationPercentage: number;
+  conservationBoostActive: boolean;
+  conservationBoostExpiresAt: number | null;
+  conservationBoostTriggeredBy: string | null;
+}
+
 export function MysteryBoxScreen() {
   const [boxes, setBoxes] = useState<BoxType[]>([]);
+  const [stats, setStats] = useState<BoxStats | null>(null);
   const [selectedBox, setSelectedBox] = useState<BoxType | null>(null);
   const [opening, setOpening] = useState(false);
   const [reward, setReward] = useState<BoxReward | null>(null);
   const [loading, setLoading] = useState(true);
   const [showAnimation, setShowAnimation] = useState(false);
+  const [triggeredBoost, setTriggeredBoost] = useState(false);
   
   const { player, addQuack } = useGameStore();
 
@@ -45,12 +57,23 @@ export function MysteryBoxScreen() {
       const data = await response.json();
       if (data.success) {
         setBoxes(data.boxes);
+        if (data.stats) {
+          setStats(data.stats);
+        }
       }
     } catch (error) {
       console.error('Failed to fetch box types:', error);
     } finally {
       setLoading(false);
     }
+  };
+
+  // Format time remaining
+  const formatTimeRemaining = (expiresAt: number) => {
+    const remaining = Math.max(0, expiresAt - Date.now());
+    const hours = Math.floor(remaining / (1000 * 60 * 60));
+    const mins = Math.floor((remaining % (1000 * 60 * 60)) / (1000 * 60));
+    return `${hours}h ${mins}m`;
   };
 
   const openBox = async (box: BoxType, paymentType: 'quack' | 'stars') => {
@@ -65,6 +88,7 @@ export function MysteryBoxScreen() {
     setOpening(true);
     setSelectedBox(box);
     setShowAnimation(true);
+    setTriggeredBoost(false);
     
     // Haptic feedback
     window.Telegram?.WebApp?.HapticFeedback?.impactOccurred('heavy');
@@ -87,6 +111,23 @@ export function MysteryBoxScreen() {
       
       if (data.success) {
         setReward(data.reward);
+        
+        // Check if this box triggered the conservation boost
+        if (data.stats?.triggeredConservationBoost) {
+          setTriggeredBoost(true);
+        }
+        
+        // Update stats
+        if (data.stats) {
+          setStats(prev => prev ? {
+            ...prev,
+            totalBoxesOpened: data.stats.globalBoxNumber,
+            boxesUntilBoost: data.stats.boxesUntilNextBoost,
+            conservationBoostActive: data.stats.triggeredConservationBoost || prev.conservationBoostActive,
+            conservationBoostExpiresAt: data.stats.conservationBoostExpiresAt || prev.conservationBoostExpiresAt,
+            conservationPercentage: data.stats.triggeredConservationBoost ? 20 : prev.conservationPercentage
+          } : null);
+        }
         
         // Update balance if quack reward
         if (data.reward.type === 'quack' || data.reward.type === 'jackpot') {
@@ -111,6 +152,7 @@ export function MysteryBoxScreen() {
     setReward(null);
     setSelectedBox(null);
     setShowAnimation(false);
+    setTriggeredBoost(false);
   };
 
   if (loading) {
@@ -135,6 +177,56 @@ export function MysteryBoxScreen() {
           <span className="font-bold">🪙 {(player?.quackBalance || 0).toLocaleString()}</span>
         </div>
       </div>
+
+      {/* Conservation Boost Banner */}
+      {stats && (
+        <div className="px-4 mb-4">
+          {stats.conservationBoostActive && stats.conservationBoostExpiresAt ? (
+            <motion.div
+              initial={{ opacity: 0, y: -20 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="bg-gradient-to-r from-green-500 to-emerald-600 rounded-xl p-4 border border-green-400/50"
+            >
+              <div className="flex items-center gap-3">
+                <div className="text-3xl">🦆💚</div>
+                <div className="flex-1">
+                  <p className="text-white font-bold">20% Conservation Active!</p>
+                  <p className="text-green-100 text-sm">
+                    <Timer className="w-4 h-4 inline mr-1" />
+                    {formatTimeRemaining(stats.conservationBoostExpiresAt)} remaining
+                  </p>
+                </div>
+                <Heart className="w-8 h-8 text-green-200 animate-pulse" />
+              </div>
+            </motion.div>
+          ) : (
+            <div className="bg-white/10 backdrop-blur rounded-xl p-4 border border-white/20">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="text-2xl">🦆</span>
+                  <div>
+                    <p className="text-white text-sm font-medium">Duck Conservation</p>
+                    <p className="text-purple-200 text-xs">{stats.conservationPercentage}% of proceeds</p>
+                  </div>
+                </div>
+                <div className="text-right">
+                  <p className="text-yellow-400 font-bold">{stats.boxesUntilBoost}</p>
+                  <p className="text-purple-200 text-xs">boxes to 20%!</p>
+                </div>
+              </div>
+              <div className="mt-2">
+                <div className="h-2 bg-white/20 rounded-full overflow-hidden">
+                  <motion.div
+                    initial={{ width: 0 }}
+                    animate={{ width: `${((100 - stats.boxesUntilBoost) / 100) * 100}%` }}
+                    className="h-full bg-gradient-to-r from-green-400 to-emerald-500"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Boxes Grid */}
       <div className="px-4 space-y-4">
@@ -250,9 +342,23 @@ export function MysteryBoxScreen() {
                     {reward.isJackpot ? '🎉 JACKPOT! 🎉' : 'You Got:'}
                   </h2>
                   
-                  <p className="text-xl text-gray-600 mb-6">
+                  <p className="text-xl text-gray-600 mb-4">
                     {reward.description}
                   </p>
+                  
+                  {/* Conservation Boost Triggered! */}
+                  {triggeredBoost && (
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.8 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      className="bg-gradient-to-r from-green-400 to-emerald-500 rounded-xl p-3 mb-4"
+                    >
+                      <p className="text-white font-bold text-lg">🦆 CONSERVATION BOOST!</p>
+                      <p className="text-green-100 text-sm">
+                        You triggered 20% conservation for 2 hours!
+                      </p>
+                    </motion.div>
+                  )}
                   
                   <motion.button
                     whileTap={{ scale: 0.95 }}

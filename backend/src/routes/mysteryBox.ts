@@ -1,9 +1,14 @@
 // Duck Duck Jeep - Mystery Box Routes
+// Every 100th box opened triggers 20% conservation (double the normal 10%) for 2 hours!
 
 import { Router, Request, Response } from 'express';
 import { query } from '../db/index.js';
 
 const router = Router();
+
+// Conservation boost duration: 2 hours
+const CONSERVATION_BOOST_DURATION = 2 * 60 * 60 * 1000; // 2 hours in ms
+const CONSERVATION_BOOST_INTERVAL = 100; // Every 100th box
 
 // Box types
 const BOX_TYPES = {
@@ -90,6 +95,32 @@ function pickReward(rewards: any[]) {
   return rewards[0];
 }
 
+// Helper to check if conservation boost is active
+async function isConservationBoostActive(): Promise<{ active: boolean; expiresAt: number | null; triggeredBy: string | null }> {
+  const now = Date.now();
+  const result = await query(`
+    SELECT triggered_by, expires_at FROM conservation_boost 
+    WHERE expires_at > $1 
+    ORDER BY expires_at DESC 
+    LIMIT 1
+  `, [now]);
+  
+  if (result.rows.length > 0) {
+    return { 
+      active: true, 
+      expiresAt: parseInt(result.rows[0].expires_at),
+      triggeredBy: result.rows[0].triggered_by
+    };
+  }
+  return { active: false, expiresAt: null, triggeredBy: null };
+}
+
+// Helper to get current conservation percentage
+async function getConservationPercentage(): Promise<number> {
+  const boost = await isConservationBoostActive();
+  return boost.active ? 20 : 10; // 20% during boost, 10% normally
+}
+
 // ============================================
 // GET /api/mystery-box/types
 // Get available box types
@@ -106,7 +137,27 @@ router.get('/types', async (req: Request, res: Response) => {
       color: box.color
     }));
 
-    res.json({ success: true, boxes });
+    // Get conservation boost status
+    const conservationBoost = await isConservationBoostActive();
+    const conservationPercentage = conservationBoost.active ? 20 : 10;
+
+    // Get global box count
+    const statsResult = await query(`SELECT value FROM global_stats WHERE id = 'total_boxes_opened'`);
+    const totalBoxesOpened = parseInt(statsResult.rows[0]?.value) || 0;
+    const boxesUntilBoost = CONSERVATION_BOOST_INTERVAL - (totalBoxesOpened % CONSERVATION_BOOST_INTERVAL);
+
+    res.json({ 
+      success: true, 
+      boxes,
+      stats: {
+        totalBoxesOpened,
+        boxesUntilBoost,
+        conservationPercentage,
+        conservationBoostActive: conservationBoost.active,
+        conservationBoostExpiresAt: conservationBoost.expiresAt,
+        conservationBoostTriggeredBy: conservationBoost.triggeredBy
+      }
+    });
   } catch (error) {
     console.error('Get box types error:', error);
     res.status(500).json({ error: 'Failed to get box types' });
@@ -283,6 +334,39 @@ router.post('/open', async (req: Request, res: Response) => {
       VALUES ($1, $2, $3, $4, $5)
     `, [telegramId, boxType, reward.type, rewardValue, now]);
 
+    // Increment global box counter and check for 100th box
+    const updateResult = await query(`
+      UPDATE global_stats 
+      SET value = value + 1, last_updated = $1 
+      WHERE id = 'total_boxes_opened'
+      RETURNING value
+    `, [now]);
+
+    const newTotal = parseInt(updateResult.rows[0]?.value) || 0;
+    let triggeredConservationBoost = false;
+    let conservationBoostExpiresAt = null;
+
+    // Check if this is the 100th box (or multiple thereof)
+    if (newTotal % CONSERVATION_BOOST_INTERVAL === 0) {
+      // Trigger conservation boost! 🦆
+      const boostExpires = now + CONSERVATION_BOOST_DURATION;
+      await query(`
+        INSERT INTO conservation_boost (triggered_by, box_number, boost_percentage, started_at, expires_at)
+        VALUES ($1, $2, 20, $3, $4)
+      `, [telegramId, newTotal, now, boostExpires]);
+      
+      triggeredConservationBoost = true;
+      conservationBoostExpiresAt = boostExpires;
+      console.log(`🦆 Conservation Boost triggered by ${telegramId}! Box #${newTotal} - 20% for 2 hours!`);
+    }
+
+    // Get username for triggered by display
+    let triggeredByUsername = null;
+    if (triggeredConservationBoost) {
+      const userResult = await query(`SELECT username FROM players WHERE telegram_id = $1`, [telegramId]);
+      triggeredByUsername = userResult.rows[0]?.username || `Duck${telegramId.slice(0, 6)}`;
+    }
+
     res.json({
       success: true,
       box: {
@@ -296,6 +380,13 @@ router.post('/open', async (req: Request, res: Response) => {
         description: rewardDescription,
         icon: rewardIcon,
         isJackpot: reward.type === 'jackpot'
+      },
+      stats: {
+        globalBoxNumber: newTotal,
+        triggeredConservationBoost,
+        conservationBoostExpiresAt,
+        triggeredByUsername,
+        boxesUntilNextBoost: CONSERVATION_BOOST_INTERVAL - (newTotal % CONSERVATION_BOOST_INTERVAL)
       }
     });
   } catch (error) {
