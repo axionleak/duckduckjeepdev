@@ -440,14 +440,22 @@ router.get('/conservation-fund', async (req, res) => {
        FROM conservation_contributions 
        ORDER BY created_at DESC 
        LIMIT 5`);
+        // Calculate progress toward $1M goal
+        const totalUsd = parseFloat(fund.total_usd || '0');
+        const goalAmount = 1000000; // $1 Million for first land purchase
+        const progressPercent = Math.min((totalUsd / goalAmount) * 100, 100);
         res.json({
             success: true,
             fund: {
                 totalStars: parseInt(fund.total_stars || '0'),
-                totalUsd: parseFloat(fund.total_usd || '0'),
+                totalUsd: totalUsd,
                 contributors: contributors,
                 lastUpdated: fund.last_updated ? parseInt(fund.last_updated) : null,
                 mission: '10% of ALL proceeds go to purchasing land for duck habitats 🦆🌿',
+                // First land purchase goal
+                goalAmount: goalAmount,
+                progressPercent: progressPercent,
+                amountRemaining: Math.max(goalAmount - totalUsd, 0),
             },
             recentContributions: recentResult.rows.map(r => ({
                 stars: r.stars_amount,
@@ -459,6 +467,63 @@ router.get('/conservation-fund', async (req, res) => {
     catch (error) {
         console.error('Error fetching conservation fund:', error);
         res.status(500).json({ error: 'Failed to fetch conservation fund' });
+    }
+});
+// ============================================
+// GET /api/payments/my-conservation-contribution/:telegramId
+// Get individual user's contribution to duck conservation 🦆
+// Shows how much they've personally helped save ducks!
+// ============================================
+router.get('/my-conservation-contribution/:telegramId', async (req, res) => {
+    try {
+        const { telegramId } = req.params;
+        // Get user's total contributions
+        const userResult = await (0, index_js_2.query)(`SELECT 
+         COALESCE(SUM(stars_amount), 0) as total_stars,
+         COALESCE(SUM(usd_amount), 0) as total_usd,
+         COUNT(*) as contribution_count,
+         MIN(created_at) as first_contribution,
+         MAX(created_at) as last_contribution
+       FROM conservation_contributions 
+       WHERE telegram_id = $1`, [telegramId]);
+        const userData = userResult.rows[0] || {};
+        const userTotalUsd = parseFloat(userData.total_usd || '0');
+        const userTotalStars = parseInt(userData.total_stars || '0');
+        // Get overall fund total for percentage calculation
+        const fundResult = await (0, index_js_2.query)('SELECT total_usd FROM conservation_fund WHERE id = 1');
+        const fundTotal = parseFloat(fundResult.rows[0]?.total_usd || '1');
+        // Calculate user's percentage of total fund
+        const userPercentage = fundTotal > 0 ? (userTotalUsd / fundTotal) * 100 : 0;
+        // Determine user's conservation rank based on contribution
+        let rank = '🐣 Duckling'; // Default
+        if (userTotalUsd >= 1000)
+            rank = '🦆 Golden Goose';
+        else if (userTotalUsd >= 500)
+            rank = '🦆 Mallard Master';
+        else if (userTotalUsd >= 100)
+            rank = '🦆 Duck Champion';
+        else if (userTotalUsd >= 50)
+            rank = '🦆 Pond Protector';
+        else if (userTotalUsd >= 10)
+            rank = '🦆 Wetland Guardian';
+        else if (userTotalUsd >= 1)
+            rank = '🦆 Feathered Friend';
+        res.json({
+            success: true,
+            contribution: {
+                totalStars: userTotalStars,
+                totalUsd: userTotalUsd,
+                contributionCount: parseInt(userData.contribution_count || '0'),
+                firstContribution: userData.first_contribution ? parseInt(userData.first_contribution) : null,
+                lastContribution: userData.last_contribution ? parseInt(userData.last_contribution) : null,
+                percentOfFund: parseFloat(userPercentage.toFixed(4)),
+                conservationRank: rank,
+            },
+        });
+    }
+    catch (error) {
+        console.error('Error fetching user conservation contribution:', error);
+        res.status(500).json({ error: 'Failed to fetch contribution' });
     }
 });
 exports.default = router;

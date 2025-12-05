@@ -1,15 +1,63 @@
 // Duck Duck Jeep - Landing Page for non-Telegram users
 
+import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { VERSION, BUILD_NUMBER } from '../version';
 import { TelegramDuck } from './TelegramDuck';
 import { Send, Star, Trophy, Coins, Zap } from 'lucide-react';
 
 const BOT_USERNAME = 'duck_duck_jeep_bot';
+const API_URL = import.meta.env.VITE_API_URL || 'https://duckduckjeep-api-8e2278289f0b.herokuapp.com';
+
+interface DuckBankData {
+  totalUsd: number;
+  totalStars: number;
+  contributors: number;
+  goalAmount: number;
+  progressPercent: number;
+  amountRemaining: number;
+}
 
 export function LandingPage() {
+  const [duckBank, setDuckBank] = useState<DuckBankData | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    fetchDuckBank();
+  }, []);
+
+  const fetchDuckBank = async () => {
+    try {
+      const response = await fetch(`${API_URL}/api/payments/conservation-fund`);
+      const data = await response.json();
+      if (data.success && data.fund) {
+        setDuckBank({
+          totalUsd: data.fund.totalUsd,
+          totalStars: data.fund.totalStars,
+          contributors: data.fund.contributors,
+          goalAmount: data.fund.goalAmount,
+          progressPercent: data.fund.progressPercent,
+          amountRemaining: data.fund.amountRemaining,
+        });
+      }
+    } catch (error) {
+      console.error('Failed to fetch duck bank:', error);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const openTelegramBot = () => {
     window.open(`https://t.me/${BOT_USERNAME}`, '_blank');
+  };
+
+  const formatCurrency = (amount: number) => {
+    if (amount >= 1000000) {
+      return `$${(amount / 1000000).toFixed(2)}M`;
+    } else if (amount >= 1000) {
+      return `$${(amount / 1000).toFixed(1)}K`;
+    }
+    return `$${amount.toFixed(2)}`;
   };
 
   const features = [
@@ -57,10 +105,106 @@ export function LandingPage() {
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ delay: 0.3 }}
-        className="text-yellow-400 text-lg mb-8 text-center"
+        className="text-yellow-400 text-lg mb-6 text-center"
       >
         Telegram's First Tap-to-Earn Game for Duck Conservation 🦆💚
       </motion.p>
+
+      {/* 🏦 SCROOGE MCDUCK STYLE DUCK BANK */}
+      <motion.div
+        initial={{ opacity: 0, scale: 0.9 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ delay: 0.35, type: 'spring', bounce: 0.4 }}
+        className="w-full max-w-md mb-8"
+      >
+        <div className="bg-gradient-to-br from-yellow-500/20 via-amber-600/20 to-yellow-700/20 border-2 border-yellow-500/50 rounded-3xl p-5 relative overflow-hidden">
+          {/* Coin pile decoration */}
+          <div className="absolute -right-4 -top-4 text-6xl opacity-30 rotate-12">🪙</div>
+          <div className="absolute -left-2 -bottom-2 text-4xl opacity-20 -rotate-12">💰</div>
+          
+          {/* Header */}
+          <div className="flex items-center justify-center gap-2 mb-4">
+            <span className="text-3xl">🦆</span>
+            <h2 className="text-xl font-bold text-yellow-400">THE DUCK BANK</h2>
+            <span className="text-3xl">🏦</span>
+          </div>
+          
+          <p className="text-yellow-200/80 text-xs text-center mb-4 italic">
+            "Swimming in coins for conservation!" - Scrooge McDuck vibes 🎩
+          </p>
+
+          {/* Main Amount - Scrooge style */}
+          <div className="bg-black/30 rounded-2xl p-4 mb-4">
+            <p className="text-yellow-300/70 text-xs text-center mb-1">TOTAL CONSERVATION FUND</p>
+            {isLoading ? (
+              <div className="flex justify-center">
+                <motion.div
+                  animate={{ rotate: 360 }}
+                  transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}
+                  className="text-3xl"
+                >
+                  🪙
+                </motion.div>
+              </div>
+            ) : (
+              <motion.p
+                initial={{ scale: 0 }}
+                animate={{ scale: 1 }}
+                transition={{ type: 'spring', bounce: 0.5 }}
+                className="text-4xl md:text-5xl font-bold text-center text-transparent bg-clip-text bg-gradient-to-r from-yellow-300 via-amber-400 to-yellow-500"
+              >
+                {formatCurrency(duckBank?.totalUsd || 0)}
+              </motion.p>
+            )}
+            <p className="text-yellow-400/60 text-xs text-center mt-1">
+              {duckBank?.totalStars?.toLocaleString() || 0} ⭐ Telegram Stars
+            </p>
+          </div>
+
+          {/* Progress to $1M Goal */}
+          <div className="mb-4">
+            <div className="flex justify-between text-xs mb-1">
+              <span className="text-yellow-300/70">Progress to First Land Purchase</span>
+              <span className="text-yellow-400 font-bold">{(duckBank?.progressPercent || 0).toFixed(2)}%</span>
+            </div>
+            <div className="h-3 bg-black/40 rounded-full overflow-hidden">
+              <motion.div
+                initial={{ width: 0 }}
+                animate={{ width: `${duckBank?.progressPercent || 0}%` }}
+                transition={{ delay: 0.5, duration: 1, ease: 'easeOut' }}
+                className="h-full bg-gradient-to-r from-yellow-400 via-amber-500 to-yellow-600 rounded-full relative"
+              >
+                <div className="absolute inset-0 bg-white/20 animate-pulse" />
+              </motion.div>
+            </div>
+            <p className="text-yellow-300/60 text-xs text-center mt-2">
+              🎯 <strong className="text-yellow-400">$1,000,000</strong> goal = First duck conservation land purchase!
+            </p>
+            {duckBank && duckBank.amountRemaining > 0 && (
+              <p className="text-yellow-200/50 text-xs text-center mt-1">
+                {formatCurrency(duckBank.amountRemaining)} remaining
+              </p>
+            )}
+          </div>
+
+          {/* Stats Row */}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="bg-black/20 rounded-xl p-3 text-center">
+              <p className="text-2xl font-bold text-yellow-400">{duckBank?.contributors?.toLocaleString() || 0}</p>
+              <p className="text-yellow-300/60 text-xs">Duck Savers</p>
+            </div>
+            <div className="bg-black/20 rounded-xl p-3 text-center">
+              <p className="text-2xl font-bold text-green-400">10%</p>
+              <p className="text-green-300/60 text-xs">Of Every Purchase</p>
+            </div>
+          </div>
+
+          {/* Call to action */}
+          <p className="text-center text-yellow-200/70 text-xs mt-4">
+            🦆 Play the game & see YOUR personal contribution in the app!
+          </p>
+        </div>
+      </motion.div>
 
       {/* CTA Button */}
       <motion.button
@@ -70,7 +214,7 @@ export function LandingPage() {
         whileHover={{ scale: 1.05 }}
         whileTap={{ scale: 0.95 }}
         onClick={openTelegramBot}
-        className="flex items-center gap-3 bg-[#0088cc] hover:bg-[#0099dd] text-white font-bold py-4 px-8 rounded-2xl shadow-lg shadow-blue-500/30 mb-10 transition-colors"
+        className="flex items-center gap-3 bg-[#0088cc] hover:bg-[#0099dd] text-white font-bold py-4 px-8 rounded-2xl shadow-lg shadow-blue-500/30 mb-8 transition-colors"
       >
         <Send className="w-6 h-6" />
         <span className="text-xl">Play on Telegram</span>
