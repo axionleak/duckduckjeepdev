@@ -240,7 +240,8 @@ router.post('/create-invoice', async (req: Request, res: Response) => {
 // ============================================
 // POST /api/payments/verify
 // Verify a successful payment and credit the user
-// Revenue Split: 50% business, 30% payout pool, 20% reserves
+// Shop purchases: 100% to business (after Telegram's 30% cut)
+// Lottery/Racing: 40% business, 30% to winner via instant TON
 // ============================================
 router.post('/verify', async (req: Request, res: Response) => {
   try {

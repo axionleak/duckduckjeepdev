@@ -332,7 +332,7 @@ async function triggerDraw(roundId: number) {
     WHERE telegram_id = $2
   `, [winnerAmount, winnerId]);
 
-  // Add house portion to payout pool
+  // House portion goes to business revenue
   await query(`
     INSERT INTO payout_pool (source, amount, created_at)
     VALUES ('lottery', $1, $2)
