@@ -1,8 +1,10 @@
 // Duck Duck Jeep - Lucky Wheel / Group Lottery Routes
 // 50 players buy in, random winner gets 70% of pool
+// Instant TON payouts to winners!
 
 import { Router, Request, Response } from 'express';
 import { query } from '../db/index.js';
+import tonWallet, { isInstantPayoutEnabled } from '../services/tonWallet.js';
 
 const router = Router();
 
@@ -331,11 +333,54 @@ async function triggerDraw(roundId: number) {
     VALUES ('lottery', $1, $2)
   `, [houseAmount, Date.now()]);
 
-  // Get winner username
+  // Get winner info including wallet address
   const winnerResult = await query(`
-    SELECT username FROM players WHERE telegram_id = $1
+    SELECT username, ton_wallet_address FROM players WHERE telegram_id = $1
   `, [winnerId]);
   const winnerUsername = winnerResult.rows[0]?.username || `Duck${winnerId.slice(0, 6)}`;
+  const winnerWallet = winnerResult.rows[0]?.ton_wallet_address;
+
+  // ============================================
+  // INSTANT TON PAYOUT TO WINNER!
+  // ============================================
+  let tonPayout = {
+    enabled: isInstantPayoutEnabled(),
+    sent: false,
+    txHash: null as string | null,
+    tonAmount: null as string | null,
+    error: null as string | null,
+  };
+
+  if (tonPayout.enabled && winnerWallet) {
+    try {
+      // Convert Stars winnings to TON and send instantly
+      // Pool is in QUACK (1 star = 100 QUACK), so convert back
+      const starsWon = Math.floor(winnerAmount / 100); // Convert QUACK back to Stars
+      const result = await tonWallet.sendLotteryWinnings(winnerWallet, starsWon, roundId);
+      
+      if (result.success) {
+        tonPayout.sent = true;
+        tonPayout.txHash = result.txHash || null;
+        tonPayout.tonAmount = result.amount || null;
+        console.log(`💰 INSTANT PAYOUT: Sent ${result.amount} TON to ${winnerWallet}`);
+        
+        // Record the payout
+        await query(`
+          INSERT INTO payouts (telegram_id, amount_stars, ton_wallet_address, status, payout_type, created_at)
+          VALUES ($1, $2, $3, 'completed', 'lottery', $4)
+        `, [winnerId, starsWon, winnerWallet, Date.now()]);
+      } else {
+        tonPayout.error = result.error || 'Unknown error';
+        console.error(`❌ Payout failed: ${result.error}`);
+      }
+    } catch (e: any) {
+      tonPayout.error = e.message;
+      console.error(`❌ Payout exception:`, e);
+    }
+  } else if (!winnerWallet) {
+    tonPayout.error = 'Winner has no wallet connected';
+    console.log(`⚠️ Winner ${winnerId} has no TON wallet - payout pending`);
+  }
 
   // Create new round
   await query(`
@@ -344,6 +389,9 @@ async function triggerDraw(roundId: number) {
   `, [Date.now()]);
 
   console.log(`🎉 LOTTERY WINNER: ${winnerUsername} (${winnerId}) won ${winnerAmount} QUACK from pool of ${poolAmount}!`);
+  if (tonPayout.sent) {
+    console.log(`💰 TON sent: ${tonPayout.tonAmount} TON to ${winnerWallet}`);
+  }
 
   return {
     success: true,
@@ -351,7 +399,9 @@ async function triggerDraw(roundId: number) {
       telegramId: winnerId,
       username: winnerUsername,
       amount: winnerAmount,
+      walletAddress: winnerWallet || null,
     },
+    payout: tonPayout,
     round: {
       id: roundId,
       poolAmount,
@@ -401,6 +451,48 @@ router.get('/history', async (_req: Request, res: Response) => {
   } catch (error) {
     console.error('Get lottery history error:', error);
     res.status(500).json({ error: 'Failed to get lottery history' });
+  }
+});
+
+// ============================================
+// GET /api/lucky-wheel/wallet-status
+// Get game wallet status (admin only)
+// ============================================
+router.get('/wallet-status', async (req: Request, res: Response) => {
+  try {
+    const { adminKey } = req.query;
+    
+    if (adminKey !== process.env.ADMIN_KEY) {
+      return res.status(403).json({ error: 'Unauthorized' });
+    }
+
+    const enabled = isInstantPayoutEnabled();
+    
+    if (!enabled) {
+      return res.json({
+        success: true,
+        enabled: false,
+        message: 'TON_WALLET_MNEMONIC not configured - instant payouts disabled',
+      });
+    }
+
+    const walletAddress = await tonWallet.getWalletAddress();
+    const balance = await tonWallet.getBalance();
+
+    res.json({
+      success: true,
+      enabled: true,
+      wallet: {
+        address: walletAddress,
+        balance: balance.balanceTon,
+        balanceNano: balance.balance,
+      },
+      network: process.env.TON_NETWORK === 'mainnet' ? 'mainnet' : 'testnet',
+      starsToTonRate: parseFloat(process.env.STARS_TO_TON_RATE || '0.004'),
+    });
+  } catch (error: any) {
+    console.error('Wallet status error:', error);
+    res.status(500).json({ error: error.message || 'Failed to get wallet status' });
   }
 });
 

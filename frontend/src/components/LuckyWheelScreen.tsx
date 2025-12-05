@@ -31,6 +31,14 @@ interface DrawResult {
     telegramId: string;
     username: string;
     amount: number;
+    walletAddress?: string;
+  };
+  payout?: {
+    enabled: boolean;
+    sent: boolean;
+    txHash?: string;
+    tonAmount?: string;
+    error?: string;
   };
   round: {
     poolAmount: number;
@@ -186,6 +194,22 @@ export function LuckyWheelScreen() {
                 <p className="text-sm opacity-60">
                   from a pool of {drawResult.round.poolAmount.toLocaleString()}
                 </p>
+                
+                {/* Show TON payout status */}
+                {drawResult.payout?.sent && (
+                  <div className="mt-3 bg-green-500/30 rounded-lg p-2">
+                    <p className="text-green-200 text-sm font-bold">
+                      💸 {drawResult.payout.tonAmount} TON sent instantly!
+                    </p>
+                  </div>
+                )}
+                {drawResult.payout?.enabled && !drawResult.payout?.sent && drawResult.payout?.error && (
+                  <div className="mt-3 bg-yellow-500/30 rounded-lg p-2">
+                    <p className="text-yellow-200 text-xs">
+                      ⚠️ {drawResult.payout.error}
+                    </p>
+                  </div>
+                )}
               </div>
               
               <button
