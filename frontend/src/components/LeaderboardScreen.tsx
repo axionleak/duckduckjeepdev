@@ -43,25 +43,56 @@ const WEEKLY_PRIZES: Prize[] = [
   { rank: 100, coins: 250000, quack: 500, title: 'Top 100' },
 ];
 
-// Mock leaderboard data
-const mockLeaderboard: LeaderboardEntry[] = Array.from({ length: 100 }, (_, i) => ({
-  position: i + 1,
-  username: i === 42 ? 'You' : `DuckMaster${i + 1}`,
-  totalQuack: Math.floor(100000000 / (i + 1) * (0.8 + Math.random() * 0.4)),
-  duck: ['snowbird', 'samba', 'outback', 'samurai', 'viking'][i % 5],
-  rank: i < 5 ? 'Diamond Duck' : i < 20 ? 'Platinum Duck' : i < 50 ? 'Gold Duck' : 'Silver Duck',
-  isCurrentUser: i === 42,
-}));
+// Mock leaderboard data - will be replaced with API call
+const API_URL = import.meta.env.VITE_API_URL || 'https://duckduckjeep-api-8e2278289f0b.herokuapp.com/api';
 
 export function LeaderboardScreen() {
   const { player } = useGameStore();
   const [activeTab, setActiveTab] = useState<'global' | 'weekly' | 'friends'>('global');
-  const [leaderboard] = useState<LeaderboardEntry[]>(mockLeaderboard);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [loading, setLoading] = useState(true);
   const [timeLeft, setTimeLeft] = useState({ days: 0, hours: 0, mins: 0, secs: 0 });
   const [showPrizes, setShowPrizes] = useState(false);
+  const [userPosition, setUserPosition] = useState(0);
   
-  // Calculate user's position
-  const userPosition = leaderboard.findIndex(e => e.isCurrentUser) + 1;
+  // Fetch leaderboard data
+  useEffect(() => {
+    fetchLeaderboard();
+  }, [activeTab, player?.telegramId]);
+  
+  const fetchLeaderboard = async () => {
+    setLoading(true);
+    try {
+      const endpoint = activeTab === 'weekly' ? '/leaderboard/weekly' : '/leaderboard/global';
+      const response = await fetch(`${API_URL}${endpoint}`);
+      const data = await response.json();
+      
+      if (data.success && data.leaderboard) {
+        const entries: LeaderboardEntry[] = data.leaderboard.map((entry: any) => ({
+          position: entry.position,
+          username: entry.username || 'Anonymous',
+          totalQuack: entry.totalQuack || entry.weeklyEarned || 0,
+          duck: entry.duck || 'snowbird',
+          rank: entry.rank || 'Bronze Duckling',
+          isCurrentUser: entry.telegramId === String(player?.telegramId),
+        }));
+        setLeaderboard(entries);
+        
+        // Find user position
+        const userEntry = entries.find(e => e.isCurrentUser);
+        if (userEntry) {
+          setUserPosition(userEntry.position);
+        }
+      }
+    } catch (error) {
+      console.error('Failed to fetch leaderboard:', error);
+      // Keep existing data on error
+    } finally {
+      setLoading(false);
+    }
+  };
+  
+  // Calculate user's potential prize
   const userPrize = WEEKLY_PRIZES.find(p => userPosition <= p.rank);
   
   // Countdown timer

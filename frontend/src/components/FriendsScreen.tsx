@@ -1,38 +1,81 @@
 // Duck Duck Jeep - Friends/Referral Screen
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { Users, Copy, Share2, Gift, Trophy, CheckCircle } from 'lucide-react';
+import { Users, Copy, Share2, Gift, Trophy, CheckCircle, Loader2 } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import { TelegramDuck } from './TelegramDuck';
 
+const API_URL = import.meta.env.VITE_API_URL || 'https://duckduckjeep-api-8e2278289f0b.herokuapp.com/api';
+
 interface Friend {
-  id: string;
   username: string;
   quackEarned: number;
   joinedAt: number;
 }
 
+interface ReferralData {
+  referralCode: string;
+  referralLink: string;
+  referralCount: number;
+  referralEarnings: number;
+  referrals: Friend[];
+}
+
 export function FriendsScreen() {
   const { player } = useGameStore();
   const [copied, setCopied] = useState(false);
-  const [friends] = useState<Friend[]>([
-    { id: '1', username: 'QuackMaster99', quackEarned: 50000, joinedAt: Date.now() - 86400000 },
-    { id: '2', username: 'JeepDuck420', quackEarned: 25000, joinedAt: Date.now() - 172800000 },
-    { id: '3', username: 'DuckyRider', quackEarned: 10000, joinedAt: Date.now() - 259200000 },
-  ]);
+  const [loading, setLoading] = useState(true);
+  const [referralData, setReferralData] = useState<ReferralData | null>(null);
 
-  const referralCode = player?.referralCode || 'DUCK123ABC';
-  const referralLink = `https://t.me/DuckDuckJeepBot?start=${referralCode}`;
+  useEffect(() => {
+    if (player?.telegramId) {
+      fetchReferralData();
+    }
+  }, [player?.telegramId]);
+
+  const fetchReferralData = async () => {
+    try {
+      const response = await fetch(`${API_URL}/referrals/${player?.telegramId}`);
+      const data = await response.json();
+      if (data.success) {
+        setReferralData({
+          referralCode: data.referralCode,
+          referralLink: data.referralLink,
+          referralCount: data.referralCount,
+          referralEarnings: data.referralEarnings,
+          referrals: data.referrals,
+        });
+      }
+    } catch (error) {
+      console.error('Failed to fetch referral data:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const referralCode = referralData?.referralCode || player?.referralCode || 'LOADING...';
+  const referralLink = `https://t.me/duck_duck_jeep_bot?start=${referralCode}`;
+  const friends = referralData?.referrals || [];
+  const referralEarnings = referralData?.referralEarnings || 0;
 
   const handleCopy = () => {
     navigator.clipboard.writeText(referralLink);
     setCopied(true);
+    
+    // Haptic feedback
+    window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success');
+    
     setTimeout(() => setCopied(false), 2000);
   };
 
   const handleShare = () => {
-    if (navigator.share) {
+    const tg = window.Telegram?.WebApp;
+    
+    if (tg) {
+      // Use Telegram's native share
+      tg.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(referralLink)}&text=${encodeURIComponent('🦆 Join me on Duck Duck Jeep and earn $QUACK! Use my referral code!')}`);
+    } else if (navigator.share) {
       navigator.share({
         title: 'Duck Duck Jeep',
         text: '🦆 Join me on Duck Duck Jeep and earn $QUACK! Use my referral code!',
@@ -45,14 +88,22 @@ export function FriendsScreen() {
 
   // Referral rewards tiers
   const rewardTiers = [
-    { friends: 1, reward: 500, icon: '🥉' },
-    { friends: 3, reward: 2000, icon: '🥈' },
-    { friends: 5, reward: 5000, icon: '🥇' },
-    { friends: 10, reward: 15000, icon: '💎' },
-    { friends: 25, reward: 50000, icon: '👑' },
+    { friends: 1, reward: 1000, icon: '🥉', bonus: 500 },
+    { friends: 3, reward: 3000, icon: '🥈', bonus: 1500 },
+    { friends: 5, reward: 5000, icon: '🥇', bonus: 2500 },
+    { friends: 10, reward: 10000, icon: '💎', bonus: 5000 },
+    { friends: 25, reward: 25000, icon: '👑', bonus: 12500 },
   ];
 
   const currentFriends = friends.length;
+
+  if (loading) {
+    return (
+      <div className="flex-1 flex items-center justify-center">
+        <Loader2 className="w-8 h-8 text-yellow-400 animate-spin" />
+      </div>
+    );
+  }
 
   return (
     <div className="flex-1 overflow-y-auto pb-20">
@@ -80,7 +131,7 @@ export function FriendsScreen() {
             </div>
             <div className="bg-black/30 rounded-xl p-3 text-center">
               <p className="text-2xl font-bold text-yellow-400">
-                {friends.reduce((sum, f) => sum + Math.floor(f.quackEarned * 0.1), 0).toLocaleString()}
+                {referralEarnings.toLocaleString()}
               </p>
               <p className="text-xs text-gray-400">$QUACK Earned</p>
             </div>
@@ -185,7 +236,7 @@ export function FriendsScreen() {
             <div className="space-y-2">
               {friends.map((friend, index) => (
                 <motion.div
-                  key={friend.id}
+                  key={`friend-${index}`}
                   initial={{ opacity: 0, x: -20 }}
                   animate={{ opacity: 1, x: 0 }}
                   transition={{ delay: 0.1 * index }}

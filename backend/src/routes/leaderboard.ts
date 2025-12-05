@@ -1,19 +1,9 @@
+// Duck Duck Jeep - Leaderboard Routes (Database-backed)
+
 import { Router } from 'express';
+import { query } from '../db/index.js';
 
 const router = Router();
-
-// In-memory leaderboard (sorted by total QUACK)
-interface LeaderboardEntry {
-  playerId: string;
-  username: string;
-  totalQuack: number;
-  totalTaps: number;
-  rank: string;
-  duck: string;
-  lastActive: number;
-}
-
-const leaderboardData: Map<string, LeaderboardEntry> = new Map();
 
 // Rank thresholds
 const RANKS = [
@@ -29,25 +19,11 @@ const WEEKLY_PRIZES = [
   { rank: 1, coins: 50000000, quack: 100000, title: '🏆 Champion Duck' },
   { rank: 2, coins: 25000000, quack: 50000, title: '🥈 Elite Duck' },
   { rank: 3, coins: 10000000, quack: 25000, title: '🥉 Master Duck' },
-  { rank: 4, coins: 5000000, quack: 10000, title: 'Top 5' },
   { rank: 5, coins: 5000000, quack: 10000, title: 'Top 5' },
-  { rank: 6, coins: 2500000, quack: 5000, title: 'Top 10' },
-  { rank: 7, coins: 2500000, quack: 5000, title: 'Top 10' },
-  { rank: 8, coins: 2500000, quack: 5000, title: 'Top 10' },
-  { rank: 9, coins: 2500000, quack: 5000, title: 'Top 10' },
   { rank: 10, coins: 2500000, quack: 5000, title: 'Top 10' },
   { rank: 25, coins: 1000000, quack: 2000, title: 'Top 25' },
   { rank: 50, coins: 500000, quack: 1000, title: 'Top 50' },
   { rank: 100, coins: 250000, quack: 500, title: 'Top 100' },
-];
-
-// Daily prizes (smaller but more frequent)
-const DAILY_PRIZES = [
-  { rank: 1, coins: 5000000, quack: 5000 },
-  { rank: 2, coins: 2500000, quack: 2500 },
-  { rank: 3, coins: 1000000, quack: 1000 },
-  { rank: 10, coins: 500000, quack: 500 },
-  { rank: 50, coins: 100000, quack: 100 },
 ];
 
 function calculateRank(quack: number): { name: string; icon: string } {
@@ -59,171 +35,208 @@ function calculateRank(quack: number): { name: string; icon: string } {
   return { name: 'Bronze Duckling', icon: '🥉' };
 }
 
-// POST /api/leaderboard/update - Update player's leaderboard entry
-router.post('/update', (req, res) => {
+// GET /api/leaderboard/global - Get global leaderboard from database
+router.get('/global', async (req, res) => {
   try {
-    const { playerId, username, totalQuack, totalTaps, duck } = req.body;
+    const limit = parseInt(req.query.limit as string) || 100;
+    const offset = parseInt(req.query.offset as string) || 0;
     
-    if (!playerId) {
-      return res.status(400).json({ error: 'Player ID required' });
-    }
+    const result = await query(`
+      SELECT 
+        id, telegram_id, username, quack_balance, 
+        total_earned, selected_duck_id, last_active
+      FROM players 
+      ORDER BY quack_balance DESC 
+      LIMIT $1 OFFSET $2
+    `, [limit, offset]);
     
-    const rank = calculateRank(totalQuack || 0);
-    
-    leaderboardData.set(playerId, {
-      playerId,
-      username: username || `Duck${playerId.slice(0, 6)}`,
-      totalQuack: totalQuack || 0,
-      totalTaps: totalTaps || 0,
-      rank: rank.name,
-      duck: duck || 'snowbird',
-      lastActive: Date.now()
+    const leaderboard = result.rows.map((row, index) => {
+      const totalQuack = parseInt(row.quack_balance) || 0;
+      const rank = calculateRank(totalQuack);
+      return {
+        position: index + 1 + offset,
+        playerId: row.id,
+        telegramId: row.telegram_id,
+        username: row.username || `Duck${row.telegram_id?.slice(0, 6)}`,
+        totalQuack,
+        rank: rank.name,
+        rankIcon: rank.icon,
+        duck: row.selected_duck_id || 'snowbird',
+      };
     });
+    
+    // Get total count
+    const countResult = await query('SELECT COUNT(*) FROM players');
+    const total = parseInt(countResult.rows[0]?.count) || 0;
     
     res.json({
       success: true,
-      rank: rank.name,
-      rankIcon: rank.icon
-    });
-  } catch (error) {
-    console.error('Leaderboard update error:', error);
-    res.status(500).json({ error: 'Failed to update leaderboard' });
-  }
-});
-
-// GET /api/leaderboard/global - Get global leaderboard
-router.get('/global', (req, res) => {
-  try {
-    const { limit = 100, offset = 0 } = req.query;
-    
-    const sorted = Array.from(leaderboardData.values())
-      .sort((a, b) => b.totalQuack - a.totalQuack)
-      .slice(Number(offset), Number(offset) + Number(limit));
-    
-    // Add position to each entry
-    const leaderboard = sorted.map((entry, index) => ({
-      position: Number(offset) + index + 1,
-      ...entry
-    }));
-    
-    res.json({
       leaderboard,
-      totalPlayers: leaderboardData.size,
-      updatedAt: Date.now()
+      total,
+      prizes: WEEKLY_PRIZES,
     });
   } catch (error) {
-    console.error('Global leaderboard error:', error);
+    console.error('Leaderboard error:', error);
     res.status(500).json({ error: 'Failed to get leaderboard' });
   }
 });
 
-// GET /api/leaderboard/rank/:playerId - Get player's rank
-router.get('/rank/:playerId', (req, res) => {
+// GET /api/leaderboard/player/:telegramId - Get player's rank
+router.get('/player/:telegramId', async (req, res) => {
   try {
-    const { playerId } = req.params;
+    const { telegramId } = req.params;
     
-    const sorted = Array.from(leaderboardData.values())
-      .sort((a, b) => b.totalQuack - a.totalQuack);
+    // Get player's position using a subquery
+    const result = await query(`
+      WITH ranked AS (
+        SELECT 
+          telegram_id, username, quack_balance,
+          ROW_NUMBER() OVER (ORDER BY quack_balance DESC) as position
+        FROM players
+      )
+      SELECT * FROM ranked WHERE telegram_id = $1
+    `, [telegramId]);
     
-    const position = sorted.findIndex(e => e.playerId === playerId) + 1;
-    const player = leaderboardData.get(playerId);
-    
-    if (!player) {
-      return res.json({
-        position: 0,
-        rank: 'Bronze Duckling',
-        totalPlayers: leaderboardData.size,
-        message: 'Player not found in leaderboard'
-      });
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Player not found' });
     }
     
+    const player = result.rows[0];
+    const position = parseInt(player.position);
+    const totalQuack = parseInt(player.quack_balance) || 0;
+    const rank = calculateRank(totalQuack);
+    
+    // Find prize tier
+    const prize = WEEKLY_PRIZES.find(p => position <= p.rank);
+    
     // Get nearby players
-    const startIdx = Math.max(0, position - 3);
-    const nearby = sorted.slice(startIdx, startIdx + 5).map((entry, idx) => ({
-      position: startIdx + idx + 1,
-      ...entry
+    const nearbyResult = await query(`
+      WITH ranked AS (
+        SELECT 
+          telegram_id, username, quack_balance, selected_duck_id,
+          ROW_NUMBER() OVER (ORDER BY quack_balance DESC) as position
+        FROM players
+      )
+      SELECT * FROM ranked 
+      WHERE position BETWEEN $1 AND $2
+      ORDER BY position
+    `, [Math.max(1, position - 2), position + 2]);
+    
+    const nearbyPlayers = nearbyResult.rows.map(row => ({
+      position: parseInt(row.position),
+      username: row.username,
+      totalQuack: parseInt(row.quack_balance) || 0,
+      duck: row.selected_duck_id || 'snowbird',
+      isCurrentUser: row.telegram_id === telegramId,
     }));
     
     res.json({
-      position,
-      rank: player.rank,
-      totalQuack: player.totalQuack,
-      totalTaps: player.totalTaps,
-      totalPlayers: leaderboardData.size,
-      nearbyPlayers: nearby
+      success: true,
+      player: {
+        position,
+        username: player.username,
+        totalQuack,
+        rank: rank.name,
+        rankIcon: rank.icon,
+      },
+      nearbyPlayers,
+      prize: prize || null,
     });
   } catch (error) {
-    console.error('Player rank error:', error);
+    console.error('Get player rank error:', error);
     res.status(500).json({ error: 'Failed to get player rank' });
   }
 });
 
-// GET /api/leaderboard/top/:category - Get top players by category
-router.get('/top/:category', (req, res) => {
+// GET /api/leaderboard/weekly - Get weekly leaderboard
+router.get('/weekly', async (req, res) => {
   try {
-    const { category } = req.params;
-    const { limit = 10 } = req.query;
+    const result = await query(`
+      SELECT 
+        id, telegram_id, username, total_earned, 
+        selected_duck_id
+      FROM players 
+      ORDER BY total_earned DESC 
+      LIMIT 100
+    `);
     
-    let sorted: LeaderboardEntry[];
+    const leaderboard = result.rows.map((row, index) => {
+      const weeklyEarned = parseInt(row.total_earned) || 0;
+      const rank = calculateRank(weeklyEarned);
+      return {
+        position: index + 1,
+        playerId: row.id,
+        username: row.username,
+        weeklyEarned,
+        rank: rank.name,
+        duck: row.selected_duck_id || 'snowbird',
+      };
+    });
     
-    switch (category) {
-      case 'taps':
-        sorted = Array.from(leaderboardData.values())
-          .sort((a, b) => b.totalTaps - a.totalTaps);
-        break;
-      case 'quack':
-      default:
-        sorted = Array.from(leaderboardData.values())
-          .sort((a, b) => b.totalQuack - a.totalQuack);
-    }
-    
-    const top = sorted.slice(0, Number(limit)).map((entry, index) => ({
-      position: index + 1,
-      ...entry
-    }));
+    // Calculate time until Sunday midnight UTC
+    const now = new Date();
+    const dayOfWeek = now.getUTCDay();
+    const daysUntilSunday = dayOfWeek === 0 ? 0 : 7 - dayOfWeek;
+    const sunday = new Date(now);
+    sunday.setUTCDate(now.getUTCDate() + daysUntilSunday);
+    sunday.setUTCHours(23, 59, 59, 999);
+    const resetsIn = sunday.getTime() - now.getTime();
     
     res.json({
-      category,
-      leaderboard: top,
-      totalPlayers: leaderboardData.size
+      success: true,
+      leaderboard,
+      prizes: WEEKLY_PRIZES,
+      resetsIn,
     });
   } catch (error) {
-    console.error('Top players error:', error);
-    res.status(500).json({ error: 'Failed to get top players' });
+    console.error('Weekly leaderboard error:', error);
+    res.status(500).json({ error: 'Failed to get weekly leaderboard' });
   }
 });
 
 // GET /api/leaderboard/stats - Get overall game stats
-router.get('/stats', (req, res) => {
+router.get('/stats', async (req, res) => {
   try {
-    const players = Array.from(leaderboardData.values());
+    const statsResult = await query(`
+      SELECT 
+        COUNT(*) as total_players,
+        SUM(quack_balance) as total_quack,
+        SUM(total_earned) as total_mined,
+        AVG(quack_balance) as avg_quack
+      FROM players
+    `);
     
-    const totalQuack = players.reduce((sum, p) => sum + p.totalQuack, 0);
-    const totalTaps = players.reduce((sum, p) => sum + p.totalTaps, 0);
+    const stats = statsResult.rows[0];
     
-    // Count ranks
-    const rankCounts: Record<string, number> = {};
-    for (const player of players) {
-      rankCounts[player.rank] = (rankCounts[player.rank] || 0) + 1;
-    }
+    // Get rank distribution
+    const rankResult = await query(`
+      SELECT 
+        CASE 
+          WHEN quack_balance >= 10000000 THEN 'Diamond Duck'
+          WHEN quack_balance >= 1000000 THEN 'Platinum Duck'
+          WHEN quack_balance >= 100000 THEN 'Gold Duck'
+          WHEN quack_balance >= 10000 THEN 'Silver Duck'
+          ELSE 'Bronze Duckling'
+        END as rank,
+        COUNT(*) as count
+      FROM players
+      GROUP BY rank
+    `);
     
-    // Count ducks
-    const duckCounts: Record<string, number> = {};
-    for (const player of players) {
-      duckCounts[player.duck] = (duckCounts[player.duck] || 0) + 1;
-    }
+    const rankDistribution: Record<string, number> = {};
+    rankResult.rows.forEach(row => {
+      rankDistribution[row.rank] = parseInt(row.count);
+    });
     
     res.json({
-      totalPlayers: players.length,
-      totalQuackMined: totalQuack,
-      totalTaps,
-      averageQuack: players.length ? Math.floor(totalQuack / players.length) : 0,
-      rankDistribution: rankCounts,
-      popularDucks: Object.entries(duckCounts)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 5)
-        .map(([duck, count]) => ({ duck, count })),
-      updatedAt: Date.now()
+      success: true,
+      stats: {
+        totalPlayers: parseInt(stats.total_players) || 0,
+        totalQuack: parseInt(stats.total_quack) || 0,
+        totalMined: parseInt(stats.total_mined) || 0,
+        averageQuack: Math.floor(parseFloat(stats.avg_quack) || 0),
+        rankDistribution,
+      },
     });
   } catch (error) {
     console.error('Game stats error:', error);
@@ -242,7 +255,7 @@ router.get('/prizes', (_req, res) => {
   
   // Calculate time until weekly reset (Sunday midnight UTC)
   const dayOfWeek = now.getUTCDay();
-  const daysUntilSunday = 7 - dayOfWeek;
+  const daysUntilSunday = dayOfWeek === 0 ? 0 : 7 - dayOfWeek;
   const nextSunday = new Date(now);
   nextSunday.setUTCDate(now.getUTCDate() + daysUntilSunday);
   nextSunday.setUTCHours(23, 59, 59, 999);
@@ -250,69 +263,10 @@ router.get('/prizes', (_req, res) => {
   
   res.json({
     success: true,
-    data: {
-      weekly: {
-        prizes: WEEKLY_PRIZES,
-        endsAt: nextSunday.toISOString(),
-        endsIn: weeklyResetIn,
-      },
-      daily: {
-        prizes: DAILY_PRIZES,
-        endsAt: nextMidnight.toISOString(),
-        endsIn: dailyResetIn,
-      },
-      totalPrizePool: {
-        weekly: {
-          coins: WEEKLY_PRIZES.reduce((sum, p) => sum + p.coins, 0),
-          quack: WEEKLY_PRIZES.reduce((sum, p) => sum + p.quack, 0),
-        },
-        daily: {
-          coins: DAILY_PRIZES.reduce((sum, p) => sum + p.coins, 0),
-          quack: DAILY_PRIZES.reduce((sum, p) => sum + p.quack, 0),
-        },
-      },
-    },
-  });
-});
-
-// GET /api/leaderboard/player/:playerId/prizes - Get player's potential prizes
-router.get('/player/:playerId/prizes', (req, res) => {
-  const { playerId } = req.params;
-  
-  const sorted = Array.from(leaderboardData.values())
-    .sort((a, b) => b.totalQuack - a.totalQuack);
-  
-  const position = sorted.findIndex(e => e.playerId === playerId) + 1;
-  
-  if (position === 0) {
-    return res.json({
-      success: true,
-      data: {
-        position: null,
-        weeklyPrize: null,
-        dailyPrize: null,
-        nextPrizeAt: WEEKLY_PRIZES[WEEKLY_PRIZES.length - 1].rank,
-      },
-    });
-  }
-  
-  // Find applicable prizes
-  const weeklyPrize = WEEKLY_PRIZES.find(p => position <= p.rank);
-  const dailyPrize = DAILY_PRIZES.find(p => position <= p.rank);
-  
-  // Find next prize tier
-  const nextWeeklyPrize = WEEKLY_PRIZES.slice().reverse().find(p => p.rank < position);
-  
-  res.json({
-    success: true,
-    data: {
-      position,
-      weeklyPrize: weeklyPrize || null,
-      dailyPrize: dailyPrize || null,
-      nextPrizeAt: nextWeeklyPrize?.rank || null,
-      coinsToNextPrize: nextWeeklyPrize 
-        ? (sorted[nextWeeklyPrize.rank - 1]?.totalQuack || 0) - (sorted[position - 1]?.totalQuack || 0)
-        : null,
+    prizes: {
+      weekly: WEEKLY_PRIZES,
+      weeklyResetIn,
+      dailyResetIn,
     },
   });
 });
