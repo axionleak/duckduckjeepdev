@@ -156,7 +156,7 @@ function TaskItem({
   );
 }
 
-export function EarnScreen() {
+export function EarnScreen({ onNavigate }: { onNavigate?: (tab: string) => void }) {
   const [activeTab, setActiveTab] = useState<'daily' | 'tasks' | 'achievements'>('daily');
   const [tasks, setTasks] = useState<TaskGroups | null>(null);
   const [loading, setLoading] = useState(true);
@@ -316,6 +316,54 @@ export function EarnScreen() {
           </div>
         </div>
       </div>
+      
+      {/* Quick Actions - New Features */}
+      {onNavigate && (
+        <div className="px-4 mt-4">
+          <h3 className="text-white font-bold mb-3">🎮 More Ways to Earn</h3>
+          <div className="grid grid-cols-2 gap-3">
+            <motion.button
+              whileTap={{ scale: 0.95 }}
+              onClick={() => onNavigate('wheel')}
+              className="bg-gradient-to-br from-purple-600 to-pink-600 rounded-xl p-4 text-left"
+            >
+              <span className="text-3xl">🎰</span>
+              <h4 className="font-bold text-white mt-2">Lucky Wheel</h4>
+              <p className="text-xs text-white/70">Free daily spin!</p>
+            </motion.button>
+            
+            <motion.button
+              whileTap={{ scale: 0.95 }}
+              onClick={() => onNavigate('boxes')}
+              className="bg-gradient-to-br from-indigo-600 to-purple-600 rounded-xl p-4 text-left"
+            >
+              <span className="text-3xl">🎁</span>
+              <h4 className="font-bold text-white mt-2">Mystery Boxes</h4>
+              <p className="text-xs text-white/70">Open for rewards!</p>
+            </motion.button>
+            
+            <motion.button
+              whileTap={{ scale: 0.95 }}
+              onClick={() => onNavigate('achievements')}
+              className="bg-gradient-to-br from-amber-500 to-orange-600 rounded-xl p-4 text-left"
+            >
+              <span className="text-3xl">🏆</span>
+              <h4 className="font-bold text-white mt-2">Achievements</h4>
+              <p className="text-xs text-white/70">Collect badges!</p>
+            </motion.button>
+            
+            <motion.button
+              whileTap={{ scale: 0.95 }}
+              onClick={() => onNavigate('racing')}
+              className="bg-gradient-to-br from-green-500 to-teal-600 rounded-xl p-4 text-left"
+            >
+              <span className="text-3xl">🏎️</span>
+              <h4 className="font-bold text-white mt-2">Racing</h4>
+              <p className="text-xs text-white/70">Race & win!</p>
+            </motion.button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

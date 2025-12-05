@@ -18,6 +18,10 @@ import { AirdropScreen } from './components/AirdropScreen';
 import { LeaderboardScreen } from './components/LeaderboardScreen';
 import { SquadScreen } from './components/SquadScreen';
 import ShopScreen from './components/ShopScreen';
+import LuckyWheelScreen from './components/LuckyWheelScreen';
+import AchievementsScreen from './components/AchievementsScreen';
+import MysteryBoxScreen from './components/MysteryBoxScreen';
+import RacingScreen from './components/RacingScreen';
 import { TelegramDuck } from './components/TelegramDuck';
 import './App.css';
 
@@ -102,7 +106,7 @@ function App() {
             className="flex-1 flex flex-col"
           >
             {activeTab === 'home' && <TapArea />}
-            {activeTab === 'earn' && <EarnScreen />}
+            {activeTab === 'earn' && <EarnScreen onNavigate={setActiveTab} />}
             {activeTab === 'leaderboard' && <LeaderboardScreen />}
             {activeTab === 'squads' && <SquadScreen />}
             {activeTab === 'ducks' && <DuckScreen />}
@@ -113,6 +117,10 @@ function App() {
             {activeTab === 'airdrop' && <AirdropScreen />}
             {activeTab === 'wallet' && <WalletScreen />}
             {activeTab === 'shop' && <ShopScreen />}
+            {activeTab === 'wheel' && <LuckyWheelScreen />}
+            {activeTab === 'achievements' && <AchievementsScreen />}
+            {activeTab === 'boxes' && <MysteryBoxScreen />}
+            {activeTab === 'racing' && <RacingScreen telegramId={String(player.telegramId)} />}
           </motion.main>
         </AnimatePresence>
 
