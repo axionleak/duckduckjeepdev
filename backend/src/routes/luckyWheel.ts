@@ -1,6 +1,8 @@
 // Duck Duck Jeep - Lucky Wheel / Group Lottery Routes
 // 50 players buy in with Stars
-// Winner gets 40% of pool (after Telegram 30% + Business 30%)
+// From the 70% we receive (after Telegram's 30%):
+// - 40% to business (you)
+// - 30% to winner
 
 import { Router, Request, Response } from 'express';
 import { query } from '../db/index.js';
@@ -11,12 +13,11 @@ const router = Router();
 // Lottery configuration
 const MIN_PLAYERS = 50;
 const SPIN_COST_STARS = 10; // 10 Telegram Stars per entry
-// Revenue split: Telegram 30%, Business 30%, Winner 40%
-// Since Telegram already took their cut, we split remaining:
-// Business gets ~43% of what we receive (30/70 of original)
-// Winner gets ~57% of what we receive (40/70 of original)
-const WINNER_PERCENTAGE = 57; // Winner gets 57% of pool (≈40% of original)
-const HOUSE_PERCENTAGE = 43; // 43% goes to business (≈30% of original)
+// From our 70% (after Telegram takes 30%):
+// You get 40% → ~57% of what we receive (40/70)
+// Winner gets 30% → ~43% of what we receive (30/70)
+const WINNER_PERCENTAGE = 43; // Winner gets 43% of pool (≈30% of original)
+const HOUSE_PERCENTAGE = 57; // 57% goes to you (≈40% of original)
 
 // ============================================
 // GET /api/lucky-wheel/status/:telegramId

@@ -42,7 +42,7 @@ const index_js_1 = require("../db/index.js");
 const tonWallet_js_1 = __importStar(require("../services/tonWallet.js"));
 const router = (0, express_1.Router)();
 // Bot owner Telegram ID - only this user can approve payouts
-const BOT_OWNER_TELEGRAM_ID = process.env.BOT_OWNER_ID || '123456789';
+const BOT_OWNER_TELEGRAM_ID = process.env.BOT_OWNER_ID || '7306041271';
 // Helper to verify bot owner
 const verifyBotOwner = (telegramId) => {
     return telegramId === BOT_OWNER_TELEGRAM_ID;
