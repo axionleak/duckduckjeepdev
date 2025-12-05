@@ -1,6 +1,5 @@
 // Duck Duck Jeep - Bottom Navigation
 
-import { motion } from 'framer-motion';
 import { Home, DollarSign, Trophy, Users, ShoppingCart } from 'lucide-react';
 
 interface NavItem {
@@ -23,30 +22,33 @@ interface BottomNavProps {
 }
 
 export function BottomNav({ activeTab, onTabChange }: BottomNavProps) {
+  const handleClick = (id: string) => {
+    onTabChange(id);
+  };
+
   return (
     <nav className="fixed bottom-0 left-0 right-0 z-50 bg-gray-900/95 backdrop-blur-lg border-t border-gray-800">
       <div className="flex justify-around items-center max-w-md mx-auto py-2">
         {navItems.map((item) => (
-          <motion.button
+          <button
             key={item.id}
-            onClick={() => onTabChange(item.id)}
-            className={`flex flex-col items-center gap-1 px-4 py-2 rounded-xl transition-colors ${
+            onClick={() => handleClick(item.id)}
+            onTouchEnd={(e) => {
+              e.preventDefault();
+              handleClick(item.id);
+            }}
+            className={`relative flex flex-col items-center gap-1 px-4 py-2 rounded-xl transition-colors active:scale-95 ${
               activeTab === item.id
                 ? 'text-yellow-400'
-                : 'text-gray-400 hover:text-white'
+                : 'text-gray-400'
             }`}
-            whileTap={{ scale: 0.9 }}
           >
             {activeTab === item.id && (
-              <motion.div
-                layoutId="activeTab"
-                className="absolute inset-0 bg-yellow-400/10 rounded-xl"
-                transition={{ type: 'spring', stiffness: 500, damping: 30 }}
-              />
+              <div className="absolute inset-0 bg-yellow-400/10 rounded-xl" />
             )}
             <span className="relative z-10">{item.icon}</span>
             <span className="relative z-10 text-xs font-medium">{item.label}</span>
-          </motion.button>
+          </button>
         ))}
       </div>
     </nav>
