@@ -19,6 +19,10 @@ export interface Player {
   selectedDuckId: string;
   selectedJeepId: string;
   selectedTrackId: string;
+  unlockedDucks: string[];
+  unlockedTracks: string[];
+  duckData: Record<string, any>;
+  jeepData: Record<string, any>;
   referralCode: string;
   referredBy: string | null;
   referralCount: number;
@@ -55,6 +59,10 @@ function rowToPlayer(row: any): Player {
     selectedDuckId: row.selected_duck_id || 'snowbird',
     selectedJeepId: row.selected_jeep_id || 'starter',
     selectedTrackId: row.selected_track_id || 'moab',
+    unlockedDucks: row.unlocked_ducks || ['snowbird'],
+    unlockedTracks: row.unlocked_tracks || ['moab'],
+    duckData: row.duck_data || {},
+    jeepData: row.jeep_data || { engineLevel: 1, suspensionLevel: 1, tiresLevel: 1, armorLevel: 1 },
     referralCode: row.referral_code,
     referredBy: row.referred_by,
     referralCount: parseInt(row.referral_count) || 0,

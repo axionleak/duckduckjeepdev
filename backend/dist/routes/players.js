@@ -29,6 +29,10 @@ router.post('/auth', async (req, res) => {
             selectedDuckId: player.selectedDuckId,
             selectedJeepId: player.selectedJeepId,
             selectedTrackId: player.selectedTrackId,
+            unlockedDucks: player.unlockedDucks,
+            unlockedTracks: player.unlockedTracks,
+            duckData: player.duckData,
+            jeepData: player.jeepData,
             referralCode: player.referralCode,
             referredBy: player.referredBy,
             referralCount: player.referralCount,
@@ -40,17 +44,6 @@ router.post('/auth', async (req, res) => {
             boostActive: player.boost.active,
             boostMultiplier: player.boost.multiplier,
             boostExpires: player.boost.expiresAt,
-            ducks: {},
-            jeep: {
-                engineLevel: 1,
-                suspensionLevel: 1,
-                tiresLevel: 1,
-                armorLevel: 1,
-                liftKit: false,
-                winch: false,
-                lightBar: false,
-            },
-            tracks: {},
         };
         res.json({ player: apiPlayer });
     }

@@ -14,6 +14,10 @@ export interface Player {
     selectedDuckId: string;
     selectedJeepId: string;
     selectedTrackId: string;
+    unlockedDucks: string[];
+    unlockedTracks: string[];
+    duckData: Record<string, any>;
+    jeepData: Record<string, any>;
     referralCode: string;
     referredBy: string | null;
     referralCount: number;
