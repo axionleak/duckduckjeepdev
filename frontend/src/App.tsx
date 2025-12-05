@@ -10,6 +10,7 @@ import { BottomNav } from './components/BottomNav';
 import { TapArea } from './components/TapArea';
 import { TelegramDuck } from './components/TelegramDuck';
 import { LandingPage } from './components/LandingPage';
+import { TermsOfUse } from './components/TermsOfUse';
 import './App.css';
 
 // Lazy load screens for code splitting
@@ -42,6 +43,7 @@ const MANIFEST_URL = 'https://duckduckjeep.game/tonconnect-manifest.json';
 
 function App() {
   const [activeTab, setActiveTab] = useState('home');
+  const [showTerms, setShowTerms] = useState(false);
   const [isTelegramApp, setIsTelegramApp] = useState<boolean | null>(null);
   const { player, isInitialized, initializeGame, regenerateEnergy } = useGameStore();
 
@@ -128,6 +130,13 @@ function App() {
   return (
     <TonConnectUIProvider manifestUrl={MANIFEST_URL}>
       <div className="min-h-screen bg-gray-900 flex flex-col">
+        {/* Terms of Use Modal */}
+        {showTerms && (
+          <div className="fixed inset-0 z-50">
+            <TermsOfUse onBack={() => setShowTerms(false)} />
+          </div>
+        )}
+        
         <Header />
         
         <AnimatePresence mode="wait">
@@ -140,7 +149,7 @@ function App() {
             className="flex-1 flex flex-col"
           >
             <Suspense fallback={<ScreenLoader />}>
-              {activeTab === 'home' && <TapArea />}
+              {activeTab === 'home' && <TapArea onShowTerms={() => setShowTerms(true)} />}
               {activeTab === 'earn' && <EarnScreen onNavigate={setActiveTab} />}
               {activeTab === 'leaderboard' && <LeaderboardScreen />}
               {activeTab === 'squads' && <SquadScreen />}

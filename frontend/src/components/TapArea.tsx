@@ -6,7 +6,7 @@ import { useGameStore } from '../store/gameStore';
 import { hapticFeedback } from '../utils/telegram';
 import { DuckJeepScene } from './DuckJeepScene';
 
-interface TapParticle {
+interface TapParticleType {
   id: number;
   x: number;
   y: number;
@@ -14,9 +14,13 @@ interface TapParticle {
   critical: boolean;
 }
 
-export function TapArea() {
+interface TapAreaProps {
+  onShowTerms: () => void;
+}
+
+export function TapArea({ onShowTerms }: TapAreaProps) {
   const { selectedDuck, selectedTrack, tap, showQuip, currentQuip, dismissQuip, comboCount } = useGameStore();
-  const [particles, setParticles] = useState<TapParticle[]>([]);
+  const [particles, setParticles] = useState<TapParticleType[]>([]);
   const [isPressed, setIsPressed] = useState(false);
 
   const handleTap = useCallback((e: React.MouseEvent | React.TouchEvent) => {
@@ -39,7 +43,7 @@ export function TapArea() {
     }
 
     // Add particle
-    const particle: TapParticle = {
+    const particle: TapParticleType = {
       id: Date.now() + Math.random(),
       x,
       y,
@@ -184,12 +188,28 @@ export function TapArea() {
 
       {/* Tap instruction */}
       <motion.p 
-        className="absolute bottom-20 text-white/60 text-sm text-center px-4"
+        className="absolute bottom-24 text-white/60 text-sm text-center px-4"
         animate={{ opacity: [0.4, 0.8, 0.4] }}
         transition={{ duration: 2, repeat: Infinity }}
       >
         Tap the duck to earn $QUACK!
       </motion.p>
+
+      {/* Terms of Use Agreement */}
+      <div className="absolute bottom-8 left-0 right-0 text-center px-4">
+        <p className="text-white/40 text-xs">
+          By tapping "the duck in the jeep" I agree with ZiaTechs LLC{' '}
+          <button 
+            onClick={(e) => {
+              e.stopPropagation();
+              onShowTerms();
+            }}
+            className="text-yellow-400/70 underline hover:text-yellow-400"
+          >
+            Terms of Use
+          </button>
+        </p>
+      </div>
     </div>
   );
 }
