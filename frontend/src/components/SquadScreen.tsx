@@ -605,6 +605,11 @@ export function SquadScreen() {
               />
             </div>
             
+            {/* Info text */}
+            <p className="text-gray-400 text-sm text-center">
+              {publicSquads.length} public squad{publicSquads.length !== 1 ? 's' : ''} available to join
+            </p>
+            
             {/* Squad List */}
             <div className="space-y-3">
               {filteredSquads.length > 0 ? filteredSquads.map((squad) => (
@@ -612,33 +617,51 @@ export function SquadScreen() {
                   key={squad.id}
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
-                  className="bg-gray-800/50 rounded-xl p-4 flex items-center gap-3"
+                  className="bg-gray-800/50 rounded-xl p-4"
                 >
-                  <span className="text-3xl">{squad.logo}</span>
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-white font-medium">{squad.name}</h3>
-                      <span className="text-gray-500 text-xs">[{squad.tag}]</span>
+                  <div className="flex items-center gap-3">
+                    <span className="text-3xl">{squad.logo}</span>
+                    <div className="flex-1">
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-white font-medium">{squad.name}</h3>
+                        <span className="text-gray-500 text-xs">[{squad.tag}]</span>
+                      </div>
+                      <p className="text-gray-400 text-sm">
+                        {squad.memberCount} member{squad.memberCount !== 1 ? 's' : ''} • {formatNumber(squad.totalQuack)} $QUACK
+                      </p>
+                      {squad.leaderName && (
+                        <p className="text-gray-500 text-xs flex items-center gap-1">
+                          <Crown className="w-3 h-3 text-yellow-400" />
+                          Led by {squad.leaderName}
+                        </p>
+                      )}
                     </div>
-                    <p className="text-gray-400 text-sm">{squad.memberCount} members • {formatNumber(squad.totalQuack)} $QUACK</p>
+                    <motion.button
+                      whileTap={{ scale: 0.95 }}
+                      onClick={() => handleJoinSquad(squad.id)}
+                      disabled={!!joinedSquad || joining === squad.id}
+                      className={`px-4 py-2 rounded-xl font-bold text-sm ${
+                        joinedSquad ? 'bg-gray-600 text-gray-400' :
+                        joining === squad.id ? 'bg-gray-600 text-gray-400' :
+                        'bg-blue-500 text-white'
+                      }`}
+                    >
+                      {joining === squad.id ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : joinedSquad ? 'In Squad' : 'Join'}
+                    </motion.button>
                   </div>
-                  <motion.button
-                    whileTap={{ scale: 0.95 }}
-                    onClick={() => handleJoinSquad(squad.id)}
-                    disabled={!!joinedSquad || joining === squad.id}
-                    className={`px-4 py-2 rounded-xl font-bold text-sm ${
-                      joinedSquad ? 'bg-gray-600 text-gray-400' :
-                      joining === squad.id ? 'bg-gray-600 text-gray-400' :
-                      'bg-blue-500 text-white'
-                    }`}
-                  >
-                    {joining === squad.id ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : joinedSquad ? 'In Squad' : 'Join'}
-                  </motion.button>
                 </motion.div>
               )) : (
-                <p className="text-center text-gray-500 py-8">No squads found</p>
+                <div className="text-center py-8">
+                  <Users className="w-12 h-12 text-gray-600 mx-auto mb-3" />
+                  <p className="text-gray-500">
+                    {searchQuery ? 'No squads match your search' : 'No public squads available yet'}
+                  </p>
+                  <p className="text-gray-600 text-sm mt-1">
+                    Be the first to create one!
+                  </p>
+                </div>
               )}
             </div>
           </div>
