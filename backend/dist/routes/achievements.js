@@ -74,7 +74,7 @@ router.get('/:telegramId', async (req, res) => {
         }
         // Get streak data
         const streakResult = await (0, index_js_1.query)(`
-      SELECT current_streak, highest_streak
+      SELECT streak_count as current_streak, highest_streak
       FROM daily_streaks
       WHERE telegram_id = $1
     `, [telegramId]);
@@ -190,7 +190,7 @@ router.post('/check', async (req, res) => {
         const player = playerResult.rows[0];
         // Get streak
         const streakResult = await (0, index_js_1.query)(`
-      SELECT current_streak, highest_streak
+      SELECT streak_count as current_streak, highest_streak
       FROM daily_streaks
       WHERE telegram_id = $1
     `, [telegramId]);
