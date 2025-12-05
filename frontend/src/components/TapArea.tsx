@@ -186,6 +186,18 @@ export function TapArea({ onShowTerms }: TapAreaProps) {
         )}
       </AnimatePresence>
 
+      {/* Conservation badge */}
+      <motion.div 
+        className="absolute bottom-32 left-0 right-0 flex justify-center"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ delay: 1 }}
+      >
+        <div className="bg-green-500/20 border border-green-500/40 rounded-full px-3 py-1">
+          <span className="text-green-400 text-xs">🦆 10% of purchases help real ducks</span>
+        </div>
+      </motion.div>
+
       {/* Tap instruction */}
       <motion.p 
         className="absolute bottom-24 text-white/60 text-sm text-center px-4"

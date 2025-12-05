@@ -3,7 +3,7 @@
 import { motion } from 'framer-motion';
 import { VERSION, BUILD_NUMBER } from '../version';
 import { TelegramDuck } from './TelegramDuck';
-import { Send, Star, Users, Trophy, Coins, Zap } from 'lucide-react';
+import { Send, Star, Trophy, Coins, Zap } from 'lucide-react';
 
 const BOT_USERNAME = 'duck_duck_jeep_bot';
 
@@ -14,7 +14,7 @@ export function LandingPage() {
 
   const features = [
     { icon: <Zap className="w-6 h-6" />, title: 'Tap to Earn', desc: 'Tap the duck to earn QUACK coins' },
-    { icon: <Users className="w-6 h-6" />, title: 'Join Squads', desc: 'Team up with friends for bonuses' },
+    { icon: <span className="text-2xl">🦆</span>, title: 'Save Ducks', desc: '10% of all proceeds help real ducks' },
     { icon: <Trophy className="w-6 h-6" />, title: 'Compete', desc: 'Climb the global leaderboard' },
     { icon: <Coins className="w-6 h-6" />, title: 'Win TON', desc: 'Instant crypto payouts to winners' },
   ];
@@ -100,12 +100,26 @@ export function LandingPage() {
         ))}
       </motion.div>
 
+      {/* Conservation Impact Banner */}
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.9 }}
+        className="w-full max-w-md mt-8 bg-gradient-to-r from-green-900/50 to-emerald-900/50 border border-green-500/30 rounded-2xl p-4 text-center"
+      >
+        <p className="text-green-400 font-bold text-lg mb-1">🌍 Play Games, Save Ducks</p>
+        <p className="text-green-200/80 text-sm">
+          10% of ALL proceeds go directly to duck conservation — buying land & creating safe habitats for ducks in need.
+        </p>
+        <p className="text-green-400/60 text-xs mt-2">The first Telegram game that actually helps wildlife 💚</p>
+      </motion.div>
+
       {/* Stats */}
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ delay: 1 }}
-        className="flex items-center gap-6 mt-10 text-gray-400"
+        className="flex items-center gap-6 mt-8 text-gray-400"
       >
         <div className="flex items-center gap-2">
           <Star className="w-5 h-5 text-yellow-400" />
@@ -113,8 +127,8 @@ export function LandingPage() {
         </div>
         <div className="w-1 h-1 bg-gray-600 rounded-full" />
         <div className="flex items-center gap-2">
-          <Users className="w-5 h-5 text-blue-400" />
-          <span>Join 1000+ Players</span>
+          <span className="text-xl">🦆</span>
+          <span className="text-green-400">Helping Real Ducks</span>
         </div>
       </motion.div>
 
@@ -144,7 +158,7 @@ export function LandingPage() {
             🐦 X/Twitter
           </a>
         </div>
-        <span>© 2025 Duck Duck Jeep • Play responsibly 🦆</span>
+        <span>© 2025 Duck Duck Jeep • ZiaTechs LLC 🦆</span>
         <span className="text-gray-600 text-xs">v{VERSION} (build {BUILD_NUMBER})</span>
       </motion.footer>
     </div>

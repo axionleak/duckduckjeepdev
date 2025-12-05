@@ -16,6 +16,8 @@ export function Header() {
     <header className="fixed top-0 left-0 right-0 z-50 bg-gradient-to-b from-gray-900 to-transparent p-4">
       {/* Build indicator */}
       <div className="absolute top-1 right-2 text-[10px] text-gray-600">b{BUILD_NUMBER}</div>
+      {/* Conservation badge */}
+      <div className="absolute top-1 left-2 text-[10px] text-green-400">🦆 Saving Ducks</div>
       <div className="flex justify-between items-center max-w-md mx-auto">
         {/* Energy Bar */}
         <div className="flex items-center gap-2 bg-gray-800/80 rounded-full px-3 py-2 backdrop-blur-sm">
