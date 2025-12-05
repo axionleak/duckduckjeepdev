@@ -30,12 +30,29 @@ function App() {
 
   // Initialize game on mount
   useEffect(() => {
-    // In production, get this from Telegram WebApp
-    // For now, use mock data
-    const mockTelegramId = 123456789;
-    const mockUsername = 'DuckPlayer';
+    // Get Telegram WebApp data if available
+    const tg = (window as any).Telegram?.WebApp;
     
-    initializeGame(mockTelegramId, mockUsername);
+    let telegramId: number | string;
+    let username: string;
+    
+    if (tg?.initDataUnsafe?.user) {
+      // Real Telegram Mini App
+      telegramId = tg.initDataUnsafe.user.id;
+      username = tg.initDataUnsafe.user.username || tg.initDataUnsafe.user.first_name || 'Player';
+      console.log('🦆 Telegram user:', { telegramId, username });
+      
+      // Expand the app to full height
+      tg.expand();
+      tg.ready();
+    } else {
+      // Development fallback
+      telegramId = 7306041271; // Your real Telegram ID for testing
+      username = 'DevPlayer';
+      console.log('🦆 Dev mode - using test user');
+    }
+    
+    initializeGame(telegramId, username);
   }, [initializeGame]);
 
   // Energy regeneration timer

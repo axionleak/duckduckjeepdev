@@ -58,80 +58,57 @@ export default function ShopScreen() {
     window.Telegram?.WebApp?.HapticFeedback?.impactOccurred('medium');
 
     try {
-      // Create invoice
-      const response = await fetch(`${API_URL}/api/payments/create-invoice`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          telegramId: player?.telegramId || 'demo',
-          itemId: item.id,
-        }),
-      });
-
-      const data = await response.json();
+      // For Telegram Stars payments, we redirect to the bot
+      // The bot will send the invoice directly in chat
+      const tg = window.Telegram?.WebApp;
       
-      if (!data.success) {
-        throw new Error(data.error || 'Failed to create invoice');
-      }
-
-      // For Telegram Mini Apps, we need to use the bot to create an invoice link
-      // For now, show a demo purchase flow
-      if (window.Telegram?.WebApp) {
-        // In production, you'd call your bot API to get an invoice link
-        // Then use: window.Telegram.WebApp.openInvoice(invoiceLink, callback)
-        
-        window.Telegram.WebApp.showPopup(
+      if (tg) {
+        // Show confirmation popup
+        tg.showPopup(
           {
             title: '⭐ Purchase with Stars',
-            message: `Buy ${item.name} for ${item.starsPrice} Stars?\n\n${item.description}`,
+            message: `Buy ${item.name} for ${item.starsPrice} Stars?\n\n${item.description}\n\nYou'll be redirected to complete the payment.`,
             buttons: [
               { type: 'cancel' },
-              { type: 'default', text: `Pay ${item.starsPrice} ⭐` },
+              { type: 'default', text: `Pay ${item.starsPrice} ⭐`, id: 'pay' },
             ],
           },
-          (buttonId: string) => {
-            if (buttonId !== 'cancel') {
-              processPurchase(item);
+          async (buttonId: string) => {
+            if (buttonId === 'pay') {
+              // Close mini app and redirect to bot to complete payment
+              // The user can then use /shop command or click a button
+              tg.showAlert(
+                `To complete your purchase:\n\n1. Type /shop in the bot chat\n2. Select "${item.name}"\n3. Complete the Stars payment\n\nYour coins will be added automatically!`,
+                () => {
+                  // Optionally close the mini app
+                  // tg.close();
+                }
+              );
             }
+            setPurchasing(null);
           }
         );
       } else {
-        // Demo mode - simulate purchase
-        await processPurchase(item);
+        // Demo mode for development
+        await processDemoPurchase(item);
+        setPurchasing(null);
       }
     } catch (error) {
       console.error('Purchase error:', error);
       alert('Purchase failed. Please try again.');
-    } finally {
       setPurchasing(null);
     }
   };
 
-  const processPurchase = async (item: ShopItem) => {
-    try {
-      const response = await fetch(`${API_URL}/api/payments/verify`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          telegramId: player?.telegramId || 'demo',
-          itemId: item.id,
-          paymentId: `demo_${Date.now()}`,
-        }),
-      });
-
-      const data = await response.json();
-      
-      if (data.success) {
-        window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success');
-        
-        if (item.type === 'coins') {
-          addQuack(item.value);
-        }
-        
-        alert(data.reward.message);
-      }
-    } catch (error) {
-      console.error('Verification error:', error);
+  const processDemoPurchase = async (item: ShopItem) => {
+    // Demo purchase for development testing
+    console.log('Demo purchase:', item);
+    
+    if (item.type === 'coins') {
+      addQuack(item.value);
+      alert(`Demo: Added ${item.value.toLocaleString()} coins!`);
+    } else {
+      alert(`Demo: ${item.name} activated!`);
     }
   };
 
