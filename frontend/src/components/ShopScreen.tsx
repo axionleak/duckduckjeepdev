@@ -9,7 +9,7 @@ interface ShopItem {
   name: string;
   description: string;
   starsPrice: number;
-  type: 'coins' | 'boost' | 'premium';
+  type: 'coins' | 'boost' | 'premium' | 'cosmetic';
   value: number;
   icon: string;
   popular?: boolean;
@@ -20,14 +20,15 @@ interface ShopData {
   coins: ShopItem[];
   boosts: ShopItem[];
   premium: ShopItem[];
+  jeepUpgrades: ShopItem[];
 }
 
 export default function ShopScreen() {
-  const [activeTab, setActiveTab] = useState<'coins' | 'boosts' | 'premium'>('coins');
+  const [activeTab, setActiveTab] = useState<'coins' | 'boosts' | 'premium' | 'jeep'>('coins');
   const [shop, setShop] = useState<ShopData | null>(null);
   const [loading, setLoading] = useState(true);
   const [purchasing, setPurchasing] = useState<string | null>(null);
-  const { player, addQuack } = useGameStore();
+  const { player, addQuack, jeep, unlockJeepEffect } = useGameStore();
 
   const API_URL = import.meta.env.VITE_API_URL || 'https://duckduckjeep-api-8e2278289f0b.herokuapp.com';
 
@@ -127,8 +128,17 @@ export default function ShopScreen() {
       
       const data = await response.json();
       
-      if (data.success && item.type === 'coins') {
-        addQuack(item.value);
+      if (data.success) {
+        if (item.type === 'coins') {
+          addQuack(item.value);
+        } else if (item.type === 'cosmetic') {
+          // Unlock the Jeep effect
+          if (item.id === 'jeep_tire_squeal') {
+            unlockJeepEffect('tireSqueal');
+          } else if (item.id === 'jeep_afterburner') {
+            unlockJeepEffect('afterburner');
+          }
+        }
       }
       
       (window as any).Telegram?.WebApp?.showAlert(`✅ Purchase successful!\n\n${item.name} has been added to your account.`, () => {});
@@ -144,6 +154,14 @@ export default function ShopScreen() {
     if (item.type === 'coins') {
       addQuack(item.value);
       alert(`Demo: Added ${item.value.toLocaleString()} coins!`);
+    } else if (item.type === 'cosmetic') {
+      // Unlock the Jeep effect in demo mode
+      if (item.id === 'jeep_tire_squeal') {
+        unlockJeepEffect('tireSqueal');
+      } else if (item.id === 'jeep_afterburner') {
+        unlockJeepEffect('afterburner');
+      }
+      alert(`Demo: ${item.name} unlocked! Try getting a 5+ or 10+ combo to see it!`);
     } else {
       alert(`Demo: ${item.name} activated!`);
     }
@@ -152,6 +170,7 @@ export default function ShopScreen() {
   const tabs = [
     { id: 'coins', label: '🪙 Coins', icon: '💰' },
     { id: 'boosts', label: '⚡ Boosts', icon: '🚀' },
+    { id: 'jeep', label: '🚗 Jeep', icon: '🔥' },
     { id: 'premium', label: '👑 Premium', icon: '⭐' },
   ];
 
@@ -163,7 +182,21 @@ export default function ShopScreen() {
     );
   }
 
-  const currentItems = shop?.[activeTab] || [];
+  // Map tab to shop data key
+  const getItems = (): ShopItem[] => {
+    if (!shop) return [];
+    if (activeTab === 'jeep') return shop.jeepUpgrades || [];
+    return shop[activeTab] || [];
+  };
+  
+  const currentItems = getItems();
+  
+  // Check if a Jeep upgrade is already owned
+  const isJeepUpgradeOwned = (itemId: string): boolean => {
+    if (itemId === 'jeep_tire_squeal') return jeep.tireSqueal;
+    if (itemId === 'jeep_afterburner') return jeep.afterburner;
+    return false;
+  };
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-yellow-400 to-orange-500 pb-24">
@@ -264,26 +297,37 @@ export default function ShopScreen() {
                         {item.value >= 365 ? '♾️ Lifetime' : `${item.value} Days`} 👑
                       </div>
                     )}
+                    {item.type === 'cosmetic' && (
+                      <div className="text-lg font-bold text-orange-600 mt-1">
+                        {item.id === 'jeep_tire_squeal' ? '5+ Combo Effect 🛞' : '10+ Combo Effect 🔥'}
+                      </div>
+                    )}
                   </div>
 
                   {/* Buy Button */}
-                  <motion.button
-                    whileTap={{ scale: 0.95 }}
-                    onClick={() => handlePurchase(item)}
-                    disabled={purchasing === item.id}
-                    className={`bg-gradient-to-r from-purple-500 to-pink-500 text-white font-bold 
-                      px-4 py-3 rounded-xl flex items-center gap-1 shadow-lg
-                      ${purchasing === item.id ? 'opacity-50' : 'hover:shadow-xl'}`}
-                  >
-                    {purchasing === item.id ? (
-                      <span className="animate-spin">⏳</span>
-                    ) : (
-                      <>
-                        <span>{item.starsPrice}</span>
-                        <span>⭐</span>
-                      </>
-                    )}
-                  </motion.button>
+                  {item.type === 'cosmetic' && isJeepUpgradeOwned(item.id) ? (
+                    <div className="bg-green-500 text-white font-bold px-4 py-3 rounded-xl flex items-center gap-1">
+                      <span>✓ OWNED</span>
+                    </div>
+                  ) : (
+                    <motion.button
+                      whileTap={{ scale: 0.95 }}
+                      onClick={() => handlePurchase(item)}
+                      disabled={purchasing === item.id}
+                      className={`bg-gradient-to-r from-purple-500 to-pink-500 text-white font-bold 
+                        px-4 py-3 rounded-xl flex items-center gap-1 shadow-lg
+                        ${purchasing === item.id ? 'opacity-50' : 'hover:shadow-xl'}`}
+                    >
+                      {purchasing === item.id ? (
+                        <span className="animate-spin">⏳</span>
+                      ) : (
+                        <>
+                          <span>{item.starsPrice}</span>
+                          <span>⭐</span>
+                        </>
+                      )}
+                    </motion.button>
+                  )}
                 </div>
               </motion.div>
             ))}

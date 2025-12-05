@@ -410,6 +410,17 @@ export async function initDatabase(): Promise<void> {
       END $$;
     `);
 
+    // Create player_cosmetics table for Jeep visual upgrades
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS player_cosmetics (
+        id SERIAL PRIMARY KEY,
+        telegram_id VARCHAR(50) NOT NULL,
+        cosmetic_id VARCHAR(50) NOT NULL,
+        unlocked_at BIGINT NOT NULL,
+        UNIQUE(telegram_id, cosmetic_id)
+      );
+    `);
+
     // Create indexes
     await client.query(`CREATE INDEX IF NOT EXISTS idx_tasks_telegram ON tasks_completed(telegram_id);`);
     await client.query(`CREATE INDEX IF NOT EXISTS idx_daily_tasks_telegram ON daily_task_progress(telegram_id, date);`);

@@ -14,6 +14,8 @@ export const DEFAULT_JEEP: Jeep = {
   winch: false,
   lightBar: false,
   wrap: null,
+  tireSqueal: false,
+  afterburner: false,
 };
 
 export const JEEP_COLORS = [
@@ -42,11 +44,13 @@ export const getJeepUpgradeCost = (currentLevel: number): number => {
   return Math.floor(500 * Math.pow(1.8, currentLevel - 1));
 };
 
-export const getAccessoryCost = (accessory: 'liftKit' | 'winch' | 'lightBar'): number => {
+export const getAccessoryCost = (accessory: 'liftKit' | 'winch' | 'lightBar' | 'tireSqueal' | 'afterburner'): number => {
   const costs = {
     liftKit: 3000,
     winch: 2500,
     lightBar: 2000,
+    tireSqueal: 0,   // Purchased with Stars
+    afterburner: 0,  // Purchased with Stars
   };
   return costs[accessory];
 };

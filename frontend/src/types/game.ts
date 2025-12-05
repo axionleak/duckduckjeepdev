@@ -29,6 +29,9 @@ export interface Jeep {
   winch: boolean;
   lightBar: boolean;
   wrap: string | null;
+  // Visual effect upgrades
+  tireSqueal: boolean;      // Tire squeal at 5+ combo
+  afterburner: boolean;     // F-16 style flame at 10+ combo
 }
 
 export interface Track {

@@ -152,6 +152,28 @@ const SHOP_ITEMS: ShopItem[] = [
     value: 30,
     icon: '🚫',
   },
+
+  // Jeep Upgrades - Visual Effects
+  {
+    id: 'jeep_tire_squeal',
+    name: 'Tire Squeal Effect',
+    description: 'Tires screech & smoke at 5+ combo! 🔊',
+    starsPrice: 25,
+    type: 'cosmetic',
+    value: 1, // permanent unlock
+    icon: '🛞',
+    popular: true,
+  },
+  {
+    id: 'jeep_afterburner',
+    name: 'Afterburner Flames',
+    description: 'F-16 style flames blast from your Jeep at 10+ combo! 🔥',
+    starsPrice: 50,
+    type: 'cosmetic',
+    value: 1, // permanent unlock
+    icon: '🚀',
+    bestValue: true,
+  },
 ];
 
 // ============================================
@@ -165,6 +187,7 @@ router.get('/shop', async (req: Request, res: Response) => {
       coins: SHOP_ITEMS.filter(item => item.type === 'coins'),
       boosts: SHOP_ITEMS.filter(item => item.type === 'boost'),
       premium: SHOP_ITEMS.filter(item => item.type === 'premium'),
+      jeepUpgrades: SHOP_ITEMS.filter(item => item.type === 'cosmetic'),
     };
 
     res.json({
@@ -347,6 +370,35 @@ router.post('/verify', async (req: Request, res: Response) => {
           message: isLifetime 
             ? 'Lifetime Premium activated! 👑' 
             : `Premium activated for ${premiumDays} days!`,
+        };
+        break;
+
+      case 'cosmetic':
+        // Handle Jeep visual effect upgrades
+        let effectName = '';
+        let effectKey = '';
+        
+        if (item.id === 'jeep_tire_squeal') {
+          effectName = 'Tire Squeal Effect';
+          effectKey = 'tireSqueal';
+        } else if (item.id === 'jeep_afterburner') {
+          effectName = 'Afterburner Flames';
+          effectKey = 'afterburner';
+        }
+        
+        // Store the unlock in the database
+        await query(
+          `INSERT INTO player_cosmetics (telegram_id, cosmetic_id, unlocked_at)
+           VALUES ($1, $2, $3)
+           ON CONFLICT (telegram_id, cosmetic_id) DO NOTHING`,
+          [telegramId, item.id, now]
+        );
+        
+        reward = {
+          type: 'cosmetic',
+          effectId: item.id,
+          effectKey: effectKey,
+          message: `${effectName} unlocked! 🎉 ${item.id === 'jeep_tire_squeal' ? 'Get 5+ combo to see tire smoke!' : 'Get 10+ combo to blast afterburner flames!'}`,
         };
         break;
     }

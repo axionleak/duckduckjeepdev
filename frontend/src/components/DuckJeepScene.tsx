@@ -1,6 +1,7 @@
 // Duck Duck Jeep - Animated Duck in Jeep Scene
 
 import { motion } from 'framer-motion';
+import { useGameStore } from '../store/gameStore';
 
 interface DuckJeepSceneProps {
   size?: number;
@@ -14,6 +15,11 @@ export function DuckJeepScene({
   className = ''
 }: DuckJeepSceneProps) {
   const scale = size / 300;
+  const { jeep, comboCount } = useGameStore();
+  
+  // Check if effects should be active based on combo count and upgrades
+  const showTireSqueal = jeep.tireSqueal && comboCount >= 5;
+  const showAfterburner = jeep.afterburner && comboCount >= 10;
 
   return (
     <div 
@@ -89,6 +95,109 @@ export function DuckJeepScene({
         <div className="w-8 h-6 bg-amber-200 rounded-full blur-md opacity-60" />
         <div className="w-6 h-4 bg-amber-200 rounded-full blur-md opacity-40 -ml-4 -mt-2" />
       </motion.div>
+
+      {/* TIRE SQUEAL EFFECT - Shows at 5+ combo when unlocked */}
+      {showTireSqueal && (
+        <motion.div
+          className="absolute bottom-8 left-1/2 -translate-x-1/2"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+        >
+          {/* Smoke from tires */}
+          <motion.div
+            className="absolute -bottom-2 left-6"
+            animate={{ 
+              opacity: [0.8, 0.4, 0.8],
+              scale: [1, 1.5, 1],
+              y: [0, -10, 0]
+            }}
+            transition={{ duration: 0.3, repeat: Infinity }}
+          >
+            <div className="w-12 h-8 bg-gray-400 rounded-full blur-lg opacity-70" />
+          </motion.div>
+          <motion.div
+            className="absolute -bottom-2 right-6"
+            animate={{ 
+              opacity: [0.6, 0.9, 0.6],
+              scale: [1.2, 1, 1.2],
+              y: [0, -8, 0]
+            }}
+            transition={{ duration: 0.25, repeat: Infinity }}
+          >
+            <div className="w-10 h-6 bg-gray-400 rounded-full blur-lg opacity-60" />
+          </motion.div>
+          {/* Squeal text */}
+          <motion.div
+            className="absolute -top-8 left-1/2 -translate-x-1/2 text-yellow-400 font-bold text-xs whitespace-nowrap"
+            animate={{ scale: [1, 1.1, 1], opacity: [0.8, 1, 0.8] }}
+            transition={{ duration: 0.2, repeat: Infinity }}
+          >
+            🔊 SCREECH!
+          </motion.div>
+        </motion.div>
+      )}
+
+      {/* AFTERBURNER FLAME EFFECT - Shows at 10+ combo when unlocked */}
+      {showAfterburner && (
+        <motion.div
+          className="absolute bottom-14 left-8"
+          initial={{ opacity: 0, scale: 0 }}
+          animate={{ opacity: 1, scale: 1 }}
+        >
+          {/* F-16 style afterburner flame */}
+          <motion.div
+            animate={{ 
+              scaleX: [1, 1.3, 0.9, 1.2, 1],
+              opacity: [1, 0.9, 1, 0.8, 1]
+            }}
+            transition={{ duration: 0.15, repeat: Infinity }}
+            style={{ transformOrigin: 'right center' }}
+          >
+            {/* Outer flame - blue/purple */}
+            <div className="relative">
+              <motion.div
+                className="absolute -left-16 top-1/2 -translate-y-1/2"
+                animate={{ width: ['60px', '80px', '55px', '75px'] }}
+                transition={{ duration: 0.1, repeat: Infinity }}
+              >
+                <svg viewBox="0 0 80 30" className="w-20 h-8">
+                  <defs>
+                    <linearGradient id="flameGradient" x1="100%" y1="50%" x2="0%" y2="50%">
+                      <stop offset="0%" stopColor="#3B82F6" stopOpacity="0.9" />
+                      <stop offset="40%" stopColor="#8B5CF6" stopOpacity="0.8" />
+                      <stop offset="70%" stopColor="#F97316" stopOpacity="0.9" />
+                      <stop offset="100%" stopColor="#FBBF24" stopOpacity="1" />
+                    </linearGradient>
+                  </defs>
+                  <ellipse cx="60" cy="15" rx="55" ry="12" fill="url(#flameGradient)" />
+                </svg>
+              </motion.div>
+              {/* Inner hot core */}
+              <motion.div
+                className="absolute -left-10 top-1/2 -translate-y-1/2 w-10 h-4 bg-white rounded-full blur-sm"
+                animate={{ opacity: [0.9, 1, 0.9], scaleX: [1, 1.2, 1] }}
+                transition={{ duration: 0.08, repeat: Infinity }}
+                style={{ boxShadow: '0 0 20px #FCD34D, 0 0 40px #F97316' }}
+              />
+            </div>
+          </motion.div>
+          {/* Flame particles */}
+          <motion.div
+            className="absolute -left-20 top-0"
+            animate={{ x: [-20, -60], opacity: [1, 0] }}
+            transition={{ duration: 0.3, repeat: Infinity }}
+          >
+            <div className="w-3 h-3 bg-orange-400 rounded-full blur-sm" />
+          </motion.div>
+          <motion.div
+            className="absolute -left-16 top-2"
+            animate={{ x: [-10, -50], opacity: [1, 0] }}
+            transition={{ duration: 0.25, repeat: Infinity, delay: 0.1 }}
+          >
+            <div className="w-2 h-2 bg-yellow-300 rounded-full blur-sm" />
+          </motion.div>
+        </motion.div>
+      )}
       
       {/* Jeep with Duck */}
       <motion.div

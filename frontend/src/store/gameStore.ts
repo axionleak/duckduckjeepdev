@@ -43,6 +43,7 @@ interface GameStore {
   upgradeDuck: (duckId: string, stat: 'attitudeLevel' | 'outfitLevel' | 'drivingSkill' | 'luck') => boolean;
   upgradeJeep: (stat: 'engineLevel' | 'suspensionLevel' | 'tiresLevel' | 'armorLevel') => boolean;
   buyJeepAccessory: (accessory: 'liftKit' | 'winch' | 'lightBar') => boolean;
+  unlockJeepEffect: (effect: 'tireSqueal' | 'afterburner') => void;
   regenerateEnergy: () => void;
   addQuack: (amount: number) => void;
   spendQuack: (amount: number) => boolean;
@@ -491,6 +492,16 @@ export const useGameStore = create<GameStore>()(
         }).catch(() => {});
 
         return true;
+      },
+
+      // Unlock Jeep visual effect (purchased via Stars in shop)
+      unlockJeepEffect: (effect: 'tireSqueal' | 'afterburner') => {
+        const { jeep } = get();
+        const newJeep = { ...jeep, [effect]: true };
+        set({ jeep: newJeep });
+        
+        // Persist to localStorage via zustand persist
+        console.log(`🚗 Unlocked Jeep effect: ${effect}`);
       },
 
       // Regenerate energy based on time passed
