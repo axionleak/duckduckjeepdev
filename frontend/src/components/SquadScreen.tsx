@@ -56,11 +56,25 @@ export function SquadScreen() {
   
   const { player } = useGameStore();
 
+  // Fetch data whenever player becomes available or changes
   useEffect(() => {
     if (player?.telegramId) {
+      console.log('🦆 SquadScreen: fetching data for', player.telegramId);
       fetchData();
     }
   }, [player?.telegramId]);
+
+  // Also ensure we fetch on mount after a delay to catch refresh cases
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const currentPlayer = useGameStore.getState().player;
+      if (currentPlayer?.telegramId) {
+        console.log('🦆 SquadScreen: delayed fetch for', currentPlayer.telegramId);
+        fetchData();
+      }
+    }, 500);
+    return () => clearTimeout(timer);
+  }, []);
 
   const fetchData = async () => {
     if (!player) return;
