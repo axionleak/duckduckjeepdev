@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useGameStore } from '../store/gameStore';
 import { tasksApi } from '../api/client';
 import { Loader2, CheckCircle, Clock, ExternalLink } from 'lucide-react';
+import { PayoutInfo } from './PayoutInfo';
 
 interface Task {
   id: string;
@@ -246,6 +247,8 @@ export function EarnScreen({ onNavigate }: { onNavigate?: (tab: string) => void 
       </div>
       
       <div className="px-4"><DailyCombo /></div>
+      
+      <div className="px-4 mb-4"><PayoutInfo /></div>
       
       <div className="flex gap-2 px-4 mb-4">
         {[

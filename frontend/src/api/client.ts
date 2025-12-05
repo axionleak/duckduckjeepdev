@@ -555,6 +555,56 @@ export const transactionsApi = {
   },
 };
 
+export const payoutsApi = {
+  getPool: async () => {
+    return apiCall<{
+      success: boolean;
+      pool: {
+        balance_stars: number;
+        total_contributed: number;
+        total_distributed: number;
+        last_payout_at: number | null;
+        next_payout_at: string;
+        payout_schedule: string;
+      };
+    }>('/payouts/pool');
+  },
+
+  getEligibility: async (telegramId: string) => {
+    return apiCall<{
+      success: boolean;
+      eligibility: {
+        isEligible: boolean;
+        canReceivePayout: boolean;
+        walletAddress: string | null;
+        totalPayoutsReceived: number;
+        criteria: {
+          accountAge: { required: number; current: number; met: boolean; label: string };
+          totalTaps: { required: number; current: number; met: boolean; label: string };
+          tasksCompleted: { required: number; current: number; met: boolean; label: string };
+          recentActivity: { required: string; current: string; met: boolean; label: string };
+          walletConnected: { required: boolean; current: boolean; met: boolean; label: string };
+        };
+      };
+    }>(`/payouts/eligibility/${telegramId}`);
+  },
+
+  getHistory: async (telegramId: string) => {
+    return apiCall<{
+      success: boolean;
+      payouts: any[];
+      totalReceived: number;
+    }>(`/payouts/history/${telegramId}`);
+  },
+
+  setWallet: async (telegramId: string, walletAddress: string) => {
+    return apiCall<{ success: boolean; message: string }>('/payouts/wallet', {
+      method: 'POST',
+      body: JSON.stringify({ telegramId, walletAddress }),
+    });
+  },
+};
+
 export default {
   player: playerApi,
   game: gameApi,
@@ -569,4 +619,5 @@ export default {
   boosts: boostsApi,
   notifications: notificationsApi,
   transactions: transactionsApi,
+  payouts: payoutsApi,
 };
