@@ -291,7 +291,7 @@ export function EarnScreen({ onNavigate }: { onNavigate?: (tab: string) => void 
               className="bg-gradient-to-br from-purple-600 to-pink-600 rounded-xl p-4 text-left"
             >
               <span className="text-3xl">🎰</span>
-              <h4 className="font-bold text-white mt-2">Lucky Wheel</h4>
+              <h4 className="font-bold text-white mt-2">🦆 Ducky Lottery</h4>
               <p className="text-xs text-white/70">Free daily spin!</p>
             </motion.button>
             

@@ -14,7 +14,7 @@ export function LandingPage() {
 
   const features = [
     { icon: <Zap className="w-6 h-6" />, title: 'Tap to Earn', desc: 'Tap the duck to earn QUACK coins' },
-    { icon: <span className="text-2xl">🦆</span>, title: 'Save Ducks', desc: '10% of all proceeds help real ducks' },
+    { icon: <span className="text-2xl">🌳</span>, title: 'Save Ducks', desc: 'We buy hunt-free land for ducks' },
     { icon: <Trophy className="w-6 h-6" />, title: 'Compete', desc: 'Climb the global leaderboard' },
     { icon: <Coins className="w-6 h-6" />, title: 'Win TON', desc: 'Instant crypto payouts to winners' },
   ];
@@ -107,11 +107,14 @@ export function LandingPage() {
         transition={{ delay: 0.9 }}
         className="w-full max-w-md mt-8 bg-gradient-to-r from-green-900/50 to-emerald-900/50 border border-green-500/30 rounded-2xl p-4 text-center"
       >
-        <p className="text-green-400 font-bold text-lg mb-1">🌍 Play Games, Save Ducks</p>
+        <p className="text-green-400 font-bold text-lg mb-1">🌳 Real Land. Real Ducks. Real Impact.</p>
         <p className="text-green-200/80 text-sm">
-          10% of ALL proceeds go directly to duck conservation — buying land & creating safe habitats for ducks in need.
+          10% of ALL proceeds go toward purchasing land where ducks can live freely and <strong>never be hunted</strong>.
         </p>
-        <p className="text-green-400/60 text-xs mt-2">The first Telegram game that actually helps wildlife 💚</p>
+        <p className="text-yellow-400/90 text-sm mt-2">
+          ✨ Supporters who spend in the app get invited to visit our duck conservation land!
+        </p>
+        <p className="text-green-400/60 text-xs mt-2">The first Telegram game protecting wildlife through land ownership 💚</p>
       </motion.div>
 
       {/* Stats */}

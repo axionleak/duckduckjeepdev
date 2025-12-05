@@ -1,4 +1,4 @@
-// Duck Duck Jeep - Lucky Wheel / Group Lottery Routes
+// Duck Duck Jeep - Ducky Lottery Routes
 // Minimum 50 players, no maximum - Ready + Countdown system
 // From the 70% we receive (after Telegram's 30%):
 // - 40% to business (you)

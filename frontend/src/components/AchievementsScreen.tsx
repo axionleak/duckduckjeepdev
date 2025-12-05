@@ -37,7 +37,7 @@ const CATEGORY_NAMES: Record<string, string> = {
   streak: 'Streaks',
   social: 'Social',
   racing: 'Racing',
-  wheel: 'Lucky Wheel',
+  wheel: 'Ducky Lottery',
   special: 'Special'
 };
 

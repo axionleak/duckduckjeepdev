@@ -1,5 +1,5 @@
 // Duck Duck Jeep - Conservation Fund Component
-// 10% of all proceeds go to help real ducks! 🦆
+// 10% of all proceeds buy land where ducks can live hunt-free forever! 🦆🌳
 
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
@@ -76,7 +76,7 @@ export function ConservationBanner() {
       </div>
       
       <p className="text-green-100 text-xs text-center mt-3 italic">
-        "Purchasing land to give ducks a safe environment"
+        "Buying land where ducks live freely and can never be hunted"
       </p>
     </motion.div>
   );
@@ -131,7 +131,7 @@ export default function ConservationScreen() {
           Duck Conservation Fund
         </h1>
         <p className="text-green-100">
-          10% of ALL proceeds go to ducks in need
+          10% of ALL proceeds buy hunt-free land for ducks
         </p>
       </div>
 
@@ -185,24 +185,24 @@ export default function ConservationScreen() {
           </p>
           <ul className="space-y-3">
             <li className="flex items-start gap-3">
-              <span className="text-2xl">🌿</span>
+              <span className="text-2xl">🌳</span>
               <div>
-                <p className="font-semibold text-gray-800">Purchase Protected Land</p>
-                <p className="text-gray-500 text-sm">Buy wetlands and natural habitats for waterfowl</p>
+                <p className="font-semibold text-gray-800">Purchase Hunt-Free Land</p>
+                <p className="text-gray-500 text-sm">Buy land where ducks can live freely and <strong>never be hunted</strong></p>
               </div>
             </li>
             <li className="flex items-start gap-3">
-              <span className="text-2xl">🏠</span>
+              <span className="text-2xl">🏡</span>
               <div>
-                <p className="font-semibold text-gray-800">Create Safe Environments</p>
-                <p className="text-gray-500 text-sm">Build nesting areas and protected zones</p>
+                <p className="font-semibold text-gray-800">Create Protected Habitats</p>
+                <p className="text-gray-500 text-sm">Build wetlands, nesting areas and safe zones forever protected</p>
               </div>
             </li>
             <li className="flex items-start gap-3">
-              <span className="text-2xl">🦆</span>
+              <span className="text-2xl">✨</span>
               <div>
-                <p className="font-semibold text-gray-800">Support Duck Populations</p>
-                <p className="text-gray-500 text-sm">Fund research and rehabilitation programs</p>
+                <p className="font-semibold text-gray-800">Visit Our Duck Land!</p>
+                <p className="text-gray-500 text-sm"><strong>Supporters who spend in the app get invited to visit</strong> our conservation land and see the ducks you helped save!</p>
               </div>
             </li>
           </ul>

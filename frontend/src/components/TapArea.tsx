@@ -194,7 +194,7 @@ export function TapArea({ onShowTerms }: TapAreaProps) {
         transition={{ delay: 1 }}
       >
         <div className="bg-green-500/20 border border-green-500/40 rounded-full px-3 py-1">
-          <span className="text-green-400 text-xs">🦆 10% of purchases help real ducks</span>
+          <span className="text-green-400 text-xs">🌳 We buy land where ducks live hunt-free forever</span>
         </div>
       </motion.div>
 

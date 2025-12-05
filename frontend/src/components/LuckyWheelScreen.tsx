@@ -1,4 +1,4 @@
-// Duck Duck Jeep - Lucky Wheel / Group Lottery Screen
+// Duck Duck Jeep - Ducky Lottery Screen
 // Minimum 50 players to start, no maximum - random winner gets 70% of pool
 
 import { useState, useEffect } from 'react';
@@ -296,7 +296,7 @@ export function LuckyWheelScreen() {
       {/* Header */}
       <div className="text-center p-6 text-white">
         <div className="text-5xl mb-2">🎰</div>
-        <h1 className="text-3xl font-bold">Lucky Lottery</h1>
+        <h1 className="text-3xl font-bold">🦆 Ducky Lottery</h1>
         <p className="text-purple-200">Min 50 players, no limit — 1 winner takes 70%!</p>
       </div>
 

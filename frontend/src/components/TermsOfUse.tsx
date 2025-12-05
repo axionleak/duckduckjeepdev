@@ -96,9 +96,9 @@ export function TermsOfUse({ onBack }: TermsOfUseProps) {
 
         {/* Section 6 */}
         <section>
-          <h2 className="text-lg font-bold text-yellow-400 mb-2">6. Lucky Lottery / Lucky Wheel</h2>
+          <h2 className="text-lg font-bold text-yellow-400 mb-2">6. Ducky Lottery</h2>
           <p className="text-blue-100 text-sm leading-relaxed">
-            The Lucky Lottery feature allows users to purchase entries using Telegram Stars. Winners are selected randomly when minimum player thresholds are met. Results are final and cannot be altered or reversed. ZiaTechs LLC is not liable for any technical issues that may affect lottery outcomes.
+            The Ducky Lottery feature allows users to purchase entries using Telegram Stars. Winners are selected randomly when minimum player thresholds are met. Results are final and cannot be altered or reversed. ZiaTechs LLC is not liable for any technical issues that may affect lottery outcomes.
           </p>
         </section>
 
@@ -106,7 +106,10 @@ export function TermsOfUse({ onBack }: TermsOfUseProps) {
         <section>
           <h2 className="text-lg font-bold text-yellow-400 mb-2">7. Conservation Fund</h2>
           <p className="text-blue-100 text-sm leading-relaxed">
-            10% of all proceeds from purchases within the App are allocated to the Duck Conservation Fund, which supports purchasing land and creating environments for ducks in need. ZiaTechs LLC will make reasonable efforts to direct these funds to legitimate conservation efforts.
+            10% of all proceeds from purchases within the App are allocated to the Duck Conservation Fund. These funds are used to <strong>purchase land where ducks can live freely and never be hunted</strong>. ZiaTechs LLC will make reasonable efforts to acquire and maintain protected habitats for waterfowl conservation.
+          </p>
+          <p className="text-blue-100 text-sm leading-relaxed mt-2">
+            <strong>Visitor Invitations:</strong> Users who make purchases within the App may be invited to visit our conservation land to see the ducks they helped protect. Invitations are at the sole discretion of ZiaTechs LLC and subject to availability.
           </p>
         </section>
 
