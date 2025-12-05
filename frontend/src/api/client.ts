@@ -287,6 +287,16 @@ export const squadsApi = {
     });
   },
 
+  delete: async (squadId: string, telegramId: string) => {
+    return apiCall<{
+      success: boolean;
+      message: string;
+    }>(`/squads/${squadId}`, {
+      method: 'DELETE',
+      body: JSON.stringify({ telegramId }),
+    });
+  },
+
   leaderboard: async () => {
     return apiCall<{
       success: boolean;

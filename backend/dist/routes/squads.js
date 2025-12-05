@@ -445,5 +445,44 @@ router.get('/leaderboard/global', async (_req, res) => {
         res.status(500).json({ error: 'Failed to get leaderboard' });
     }
 });
+// DELETE /api/squads/:squadId - Delete a squad (leader only)
+router.delete('/:squadId', async (req, res) => {
+    const client = await (0, index_js_1.getClient)();
+    try {
+        const { squadId } = req.params;
+        const { telegramId } = req.body;
+        if (!telegramId) {
+            return res.status(400).json({ error: 'telegramId required' });
+        }
+        await client.query('BEGIN');
+        // Check if user is the leader
+        const squadResult = await client.query('SELECT leader_id FROM squads WHERE id = $1', [squadId]);
+        if (squadResult.rows.length === 0) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ error: 'Squad not found' });
+        }
+        if (squadResult.rows[0].leader_id !== telegramId) {
+            await client.query('ROLLBACK');
+            return res.status(403).json({ error: 'Only the squad leader can delete the squad' });
+        }
+        // Delete all related data
+        await client.query('DELETE FROM squad_invites WHERE squad_id = $1', [squadId]);
+        await client.query('DELETE FROM squad_members WHERE squad_id = $1', [squadId]);
+        await client.query('DELETE FROM squads WHERE id = $1', [squadId]);
+        await client.query('COMMIT');
+        res.json({
+            success: true,
+            message: 'Squad deleted successfully',
+        });
+    }
+    catch (error) {
+        await client.query('ROLLBACK');
+        console.error('Delete squad error:', error);
+        res.status(500).json({ error: 'Failed to delete squad' });
+    }
+    finally {
+        client.release();
+    }
+});
 exports.default = router;
 //# sourceMappingURL=squads.js.map

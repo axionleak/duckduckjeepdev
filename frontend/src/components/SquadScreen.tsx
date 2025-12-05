@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
-  Users, Crown, Search, Star, LogOut, Loader2, Globe, RefreshCw
+  Users, Crown, Search, Star, LogOut, Loader2, Globe, RefreshCw, Trash2
 } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import { squadsApi } from '../api/client';
@@ -41,6 +41,8 @@ export function SquadScreen() {
   const [searchQuery, setSearchQuery] = useState('');
   const [showMembers, setShowMembers] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [hasOwnSquad, setHasOwnSquad] = useState(false);
   
   // Create squad form
@@ -154,6 +156,34 @@ export function SquadScreen() {
       }
     } catch (error) {
       console.error('Failed to leave squad:', error);
+    }
+  };
+
+  const handleDeleteSquad = async () => {
+    const currentPlayer = player || useGameStore.getState().player;
+    if (!currentPlayer || !mySquad || deleting) return;
+    
+    setDeleting(true);
+    setErrorMessage(null);
+    
+    try {
+      const response = await squadsApi.delete(mySquad.id, String(currentPlayer.telegramId));
+      console.log('🦆 Delete response:', response);
+      
+      if (response.data?.success) {
+        setMySquad(null);
+        setMySquadMembers([]);
+        setHasOwnSquad(false);
+        setShowDeleteConfirm(false);
+        await fetchData();
+      } else if (response.error) {
+        setErrorMessage(response.error);
+      }
+    } catch (error) {
+      console.error('Failed to delete squad:', error);
+      setErrorMessage('Failed to delete squad');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -319,7 +349,15 @@ export function SquadScreen() {
                       <Users className="w-4 h-4" />
                       {showMembers ? 'Hide' : 'View'} Members
                     </motion.button>
-                    {mySquad.myRole !== 'leader' && (
+                    {mySquad.myRole === 'leader' ? (
+                      <motion.button
+                        whileTap={{ scale: 0.95 }}
+                        onClick={() => setShowDeleteConfirm(true)}
+                        className="bg-red-500/20 text-red-400 px-4 py-2 rounded-xl flex items-center gap-2"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </motion.button>
+                    ) : (
                       <motion.button
                         whileTap={{ scale: 0.95 }}
                         onClick={handleLeaveSquad}
@@ -329,6 +367,61 @@ export function SquadScreen() {
                       </motion.button>
                     )}
                   </div>
+                  
+                  {/* Delete Confirmation Modal */}
+                  <AnimatePresence>
+                    {showDeleteConfirm && (
+                      <motion.div
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4"
+                        onClick={() => setShowDeleteConfirm(false)}
+                      >
+                        <motion.div
+                          initial={{ scale: 0.9, opacity: 0 }}
+                          animate={{ scale: 1, opacity: 1 }}
+                          exit={{ scale: 0.9, opacity: 0 }}
+                          className="bg-gray-900 rounded-2xl p-6 max-w-sm w-full border border-red-500/30"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="text-center">
+                            <Trash2 className="w-12 h-12 text-red-500 mx-auto mb-4" />
+                            <h3 className="text-xl font-bold text-white mb-2">Delete Squad?</h3>
+                            <p className="text-gray-400 mb-6">
+                              This will permanently delete <span className="text-white font-bold">{mySquad.name}</span> and remove all {mySquad.memberCount} members. This cannot be undone.
+                            </p>
+                            {errorMessage && (
+                              <div className="bg-red-500/20 border border-red-500 rounded-xl p-3 text-red-400 text-sm mb-4">
+                                {errorMessage}
+                              </div>
+                            )}
+                            <div className="flex gap-3">
+                              <motion.button
+                                whileTap={{ scale: 0.95 }}
+                                onClick={() => setShowDeleteConfirm(false)}
+                                className="flex-1 bg-gray-700 text-white py-3 rounded-xl font-bold"
+                              >
+                                Cancel
+                              </motion.button>
+                              <motion.button
+                                whileTap={{ scale: 0.95 }}
+                                onClick={handleDeleteSquad}
+                                disabled={deleting}
+                                className="flex-1 bg-red-500 text-white py-3 rounded-xl font-bold flex items-center justify-center gap-2"
+                              >
+                                {deleting ? (
+                                  <Loader2 className="w-5 h-5 animate-spin" />
+                                ) : (
+                                  'Delete'
+                                )}
+                              </motion.button>
+                            </div>
+                          </div>
+                        </motion.div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </motion.div>
                 
                 {/* Members List */}
