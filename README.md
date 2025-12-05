@@ -218,3 +218,4 @@ MIT License - see [LICENSE](LICENSE)
 **QUACK QUACK! 🦆🚙**
 
 Join us on Telegram: [@DuckDuckJeepBot](https://t.me/DuckDuckJeepBot)
+
