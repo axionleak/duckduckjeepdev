@@ -6,6 +6,7 @@ import type { Player, Duck, Jeep, Track, TapResult } from '../types/game';
 import { DUCKS } from '../data/ducks';
 import { TRACKS } from '../data/tracks';
 import { DEFAULT_JEEP, calculateTapMultiplier } from '../data/jeeps';
+import { playerApi } from '../api/client';
 
 const MAX_ENERGY = 1000;
 const ENERGY_REGEN_RATE = 1; // per second
@@ -32,7 +33,8 @@ interface GameStore {
   lastTapTime: number;
   
   // Actions
-  initializeGame: (telegramId: number, username: string) => void;
+  initializeGame: (telegramId: number, username: string) => Promise<void>;
+  syncWithBackend: () => Promise<void>;
   tap: () => TapResult | null;
   collectPassiveIncome: () => number;
   selectDuck: (duckId: string) => void;
@@ -72,22 +74,64 @@ export const useGameStore = create<GameStore>()(
       lastTapTime: 0,
 
       // Initialize game for new or returning player
-      initializeGame: (telegramId: number, username: string) => {
+      initializeGame: async (telegramId: number, username: string) => {
         const existingPlayer = get().player;
         
+        // Try to sync with backend first
+        try {
+          const response = await playerApi.auth(String(telegramId), username);
+          if (response.data?.player) {
+            const backendPlayer = response.data.player;
+            const syncedPlayer: Player = {
+              id: backendPlayer.id || `player_${telegramId}`,
+              telegramId,
+              username: backendPlayer.username || username,
+              quackBalance: backendPlayer.quackBalance || backendPlayer.quack_balance || 100,
+              totalEarned: backendPlayer.totalEarned || backendPlayer.total_earned || 100,
+              energy: backendPlayer.energy || MAX_ENERGY,
+              maxEnergy: backendPlayer.maxEnergy || backendPlayer.max_energy || MAX_ENERGY,
+              energyRegenRate: backendPlayer.energyRegenRate || ENERGY_REGEN_RATE,
+              lastEnergyUpdate: backendPlayer.lastEnergyUpdate || Date.now(),
+              passiveIncomeRate: backendPlayer.passiveIncomeRate || 0,
+              lastPassiveCollection: backendPlayer.lastPassiveCollection || Date.now(),
+              selectedDuckId: backendPlayer.selectedDuckId || 'snowbird',
+              selectedJeepId: backendPlayer.selectedJeepId || 'starter',
+              selectedTrackId: backendPlayer.selectedTrackId || 'moab',
+              referralCode: backendPlayer.referralCode || generateReferralCode(),
+              referredBy: backendPlayer.referredBy || null,
+              referralCount: backendPlayer.referralCount || 0,
+              referralEarnings: backendPlayer.referralEarnings || 0,
+              createdAt: backendPlayer.createdAt || Date.now(),
+              lastActive: Date.now(),
+            };
+
+            console.log('🦆 Synced player from backend:', syncedPlayer.quackBalance, 'coins');
+            
+            set({
+              player: syncedPlayer,
+              isInitialized: true,
+              selectedDuck: DUCKS.find(d => d.id === syncedPlayer.selectedDuckId) || DUCKS[0],
+              selectedTrack: TRACKS.find(t => t.id === syncedPlayer.selectedTrackId) || TRACKS[0],
+            });
+            return;
+          }
+        } catch (error) {
+          console.warn('Failed to sync with backend, using local data:', error);
+        }
+
+        // Fallback to existing local player or create new
         if (existingPlayer && existingPlayer.telegramId === telegramId) {
-          // Returning player - regenerate energy
           get().regenerateEnergy();
           set({ isInitialized: true });
           return;
         }
 
-        // New player
+        // New player (offline mode)
         const newPlayer: Player = {
           id: `player_${telegramId}`,
           telegramId,
           username,
-          quackBalance: 100, // Starting bonus
+          quackBalance: 100,
           totalEarned: 100,
           energy: MAX_ENERGY,
           maxEnergy: MAX_ENERGY,
@@ -112,6 +156,29 @@ export const useGameStore = create<GameStore>()(
           selectedDuck: DUCKS[0],
           selectedTrack: TRACKS[0],
         });
+      },
+
+      // Sync current player with backend
+      syncWithBackend: async () => {
+        const { player } = get();
+        if (!player) return;
+
+        try {
+          const response = await playerApi.auth(String(player.telegramId), player.username);
+          if (response.data?.player) {
+            const backendPlayer = response.data.player;
+            set({
+              player: {
+                ...player,
+                quackBalance: backendPlayer.quackBalance || backendPlayer.quack_balance || player.quackBalance,
+                totalEarned: backendPlayer.totalEarned || backendPlayer.total_earned || player.totalEarned,
+              },
+            });
+            console.log('🔄 Synced with backend:', backendPlayer.quackBalance || backendPlayer.quack_balance, 'coins');
+          }
+        } catch (error) {
+          console.warn('Sync failed:', error);
+        }
       },
 
       // Tap to earn

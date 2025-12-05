@@ -1,14 +1,11 @@
-// Duck Duck Jeep - Player Routes
+// Duck Duck Jeep - Player Routes (Database-backed)
 
 import { Router } from 'express';
-import { v4 as uuidv4 } from 'uuid';
+import { getOrCreatePlayer, getPlayer, getPlayerByTelegramId } from '../store/playerStore.js';
 
 const router = Router();
 
-// In-memory storage (replace with database in production)
-const players = new Map<string, any>();
-
-// Get or create player
+// Get or create player (auth)
 router.post('/auth', async (req, res) => {
   try {
     const { telegramId, username, referralCode } = req.body;
@@ -17,112 +14,104 @@ router.post('/auth', async (req, res) => {
       return res.status(400).json({ error: 'telegramId is required' });
     }
 
-    const playerId = `player_${telegramId}`;
-    let player = players.get(playerId);
+    const player = await getOrCreatePlayer(telegramId, username, referralCode);
+    
+    console.log(`🦆 Auth: ${player.username} (${telegramId}) - ${player.quackBalance} coins`);
+    
+    // Transform database player to API format
+    const apiPlayer = {
+      id: player.id,
+      telegramId: player.telegramId,
+      username: player.username,
+      quackBalance: player.quackBalance,
+      totalEarned: player.totalEarned,
+      energy: player.energy,
+      maxEnergy: player.maxEnergy,
+      energyRegenRate: player.energyRegenRate,
+      lastEnergyUpdate: player.lastEnergyUpdate,
+      passiveIncomeRate: player.passiveIncomeRate,
+      lastPassiveCollection: player.lastPassiveCollection,
+      selectedDuckId: player.selectedDuckId,
+      selectedJeepId: player.selectedJeepId,
+      selectedTrackId: player.selectedTrackId,
+      referralCode: player.referralCode,
+      referredBy: player.referredBy,
+      referralCount: player.referralCount,
+      referralEarnings: player.referralEarnings,
+      createdAt: player.createdAt,
+      lastActive: player.lastActive,
+      isPremium: player.premium.active,
+      premiumExpires: player.premium.expiresAt,
+      boostActive: player.boost.active,
+      boostMultiplier: player.boost.multiplier,
+      boostExpires: player.boost.expiresAt,
+      ducks: {},
+      jeep: {
+        engineLevel: 1,
+        suspensionLevel: 1,
+        tiresLevel: 1,
+        armorLevel: 1,
+        liftKit: false,
+        winch: false,
+        lightBar: false,
+      },
+      tracks: {},
+    };
 
-    if (!player) {
-      // Create new player
-      player = {
-        id: playerId,
-        telegramId,
-        username: username || `Player${telegramId}`,
-        quackBalance: 100, // Starting bonus
-        totalEarned: 100,
-        energy: 1000,
-        maxEnergy: 1000,
-        energyRegenRate: 1,
-        lastEnergyUpdate: Date.now(),
-        passiveIncomeRate: 0,
-        lastPassiveCollection: Date.now(),
-        selectedDuckId: 'snowbird',
-        selectedJeepId: 'starter',
-        selectedTrackId: 'moab',
-        referralCode: uuidv4().substring(0, 8).toUpperCase(),
-        referredBy: referralCode || null,
-        referralCount: 0,
-        referralEarnings: 0,
-        createdAt: Date.now(),
-        lastActive: Date.now(),
-        ducks: {},
-        jeep: {
-          engineLevel: 1,
-          suspensionLevel: 1,
-          tiresLevel: 1,
-          armorLevel: 1,
-          liftKit: false,
-          winch: false,
-          lightBar: false,
-        },
-        tracks: {},
-      };
-
-      players.set(playerId, player);
-
-      // Handle referral bonus
-      if (referralCode) {
-        const referrer = Array.from(players.values()).find(
-          (p: any) => p.referralCode === referralCode
-        );
-        if (referrer) {
-          referrer.referralCount += 1;
-          referrer.quackBalance += 500; // Referral bonus
-          referrer.referralEarnings += 500;
-          player.quackBalance += 500; // New player bonus
-          player.totalEarned += 500;
-        }
-      }
-
-      console.log(`🦆 New player created: ${player.username} (${telegramId})`);
-    } else {
-      // Update last active
-      player.lastActive = Date.now();
-      
-      // Regenerate energy
-      const now = Date.now();
-      const timePassed = (now - player.lastEnergyUpdate) / 1000;
-      const energyGained = Math.floor(timePassed * player.energyRegenRate);
-      player.energy = Math.min(player.energy + energyGained, player.maxEnergy);
-      player.lastEnergyUpdate = now;
-    }
-
-    res.json({ player });
+    res.json({ player: apiPlayer });
   } catch (error) {
     console.error('Auth error:', error);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
 
-// Get player
+// Get player by ID
 router.get('/:id', async (req, res) => {
   try {
-    const player = players.get(req.params.id);
+    const player = await getPlayer(req.params.id);
     
     if (!player) {
       return res.status(404).json({ error: 'Player not found' });
     }
 
-    res.json({ player });
+    // Transform to API format
+    const apiPlayer = {
+      id: player.id,
+      telegramId: player.telegramId,
+      username: player.username,
+      quackBalance: player.quackBalance,
+      totalEarned: player.totalEarned,
+      energy: player.energy,
+      maxEnergy: player.maxEnergy,
+    };
+
+    res.json({ player: apiPlayer });
   } catch (error) {
     console.error('Get player error:', error);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
 
-// Update player
-router.patch('/:id', async (req, res) => {
+// Get player by Telegram ID
+router.get('/telegram/:telegramId', async (req, res) => {
   try {
-    const player = players.get(req.params.id);
+    const player = await getPlayerByTelegramId(req.params.telegramId);
     
     if (!player) {
       return res.status(404).json({ error: 'Player not found' });
     }
 
-    // Merge updates
-    Object.assign(player, req.body, { lastActive: Date.now() });
-    
-    res.json({ player });
+    // Transform to API format
+    const apiPlayer = {
+      id: player.id,
+      telegramId: player.telegramId,
+      username: player.username,
+      quackBalance: player.quackBalance,
+    };
+
+    res.json({ player: apiPlayer });
   } catch (error) {
-    console.error('Update player error:', error);
+    console.error('Get player by telegram ID error:', error);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
