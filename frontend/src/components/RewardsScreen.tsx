@@ -209,3 +209,5 @@ export function RewardsScreen() {
     </div>
   );
 }
+
+export default RewardsScreen;

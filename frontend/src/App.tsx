@@ -1,29 +1,39 @@
 // Duck Duck Jeep - Main App
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, lazy, Suspense } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { TonConnectUIProvider } from '@tonconnect/ui-react';
+import { Loader2 } from 'lucide-react';
 import { useGameStore } from './store/gameStore';
 import { Header } from './components/Header';
 import { BottomNav } from './components/BottomNav';
 import { TapArea } from './components/TapArea';
-import { DuckScreen } from './components/DuckScreen';
-import { GarageScreen } from './components/GarageScreen';
-import { TracksScreen } from './components/TracksScreen';
-import { RewardsScreen } from './components/RewardsScreen';
-import { FriendsScreen } from './components/FriendsScreen';
-import { WalletScreen } from './components/WalletScreen';
-import { EarnScreen } from './components/EarnScreen';
-import { AirdropScreen } from './components/AirdropScreen';
-import { LeaderboardScreen } from './components/LeaderboardScreen';
-import { SquadScreen } from './components/SquadScreen';
-import ShopScreen from './components/ShopScreen';
-import LuckyWheelScreen from './components/LuckyWheelScreen';
-import AchievementsScreen from './components/AchievementsScreen';
-import MysteryBoxScreen from './components/MysteryBoxScreen';
-import RacingScreen from './components/RacingScreen';
 import { TelegramDuck } from './components/TelegramDuck';
 import './App.css';
+
+// Lazy load screens for code splitting
+const DuckScreen = lazy(() => import('./components/DuckScreen'));
+const GarageScreen = lazy(() => import('./components/GarageScreen'));
+const TracksScreen = lazy(() => import('./components/TracksScreen'));
+const RewardsScreen = lazy(() => import('./components/RewardsScreen'));
+const FriendsScreen = lazy(() => import('./components/FriendsScreen'));
+const WalletScreen = lazy(() => import('./components/WalletScreen'));
+const EarnScreen = lazy(() => import('./components/EarnScreen'));
+const AirdropScreen = lazy(() => import('./components/AirdropScreen'));
+const LeaderboardScreen = lazy(() => import('./components/LeaderboardScreen'));
+const SquadScreen = lazy(() => import('./components/SquadScreen'));
+const ShopScreen = lazy(() => import('./components/ShopScreen'));
+const LuckyWheelScreen = lazy(() => import('./components/LuckyWheelScreen'));
+const AchievementsScreen = lazy(() => import('./components/AchievementsScreen'));
+const MysteryBoxScreen = lazy(() => import('./components/MysteryBoxScreen'));
+const RacingScreen = lazy(() => import('./components/RacingScreen'));
+
+// Loading fallback component
+const ScreenLoader = () => (
+  <div className="flex-1 flex items-center justify-center">
+    <Loader2 className="w-8 h-8 animate-spin text-blue-400" />
+  </div>
+);
 
 // TON Connect manifest (would be hosted on your domain in production)
 const MANIFEST_URL = 'https://duckduckjeep.game/tonconnect-manifest.json';
@@ -105,22 +115,24 @@ function App() {
             transition={{ duration: 0.2 }}
             className="flex-1 flex flex-col"
           >
-            {activeTab === 'home' && <TapArea />}
-            {activeTab === 'earn' && <EarnScreen onNavigate={setActiveTab} />}
-            {activeTab === 'leaderboard' && <LeaderboardScreen />}
-            {activeTab === 'squads' && <SquadScreen />}
-            {activeTab === 'ducks' && <DuckScreen />}
-            {activeTab === 'garage' && <GarageScreen />}
-            {activeTab === 'tracks' && <TracksScreen />}
-            {activeTab === 'rewards' && <RewardsScreen />}
-            {activeTab === 'friends' && <FriendsScreen />}
-            {activeTab === 'airdrop' && <AirdropScreen />}
-            {activeTab === 'wallet' && <WalletScreen />}
-            {activeTab === 'shop' && <ShopScreen />}
-            {activeTab === 'wheel' && <LuckyWheelScreen />}
-            {activeTab === 'achievements' && <AchievementsScreen />}
-            {activeTab === 'boxes' && <MysteryBoxScreen />}
-            {activeTab === 'racing' && <RacingScreen telegramId={String(player.telegramId)} />}
+            <Suspense fallback={<ScreenLoader />}>
+              {activeTab === 'home' && <TapArea />}
+              {activeTab === 'earn' && <EarnScreen onNavigate={setActiveTab} />}
+              {activeTab === 'leaderboard' && <LeaderboardScreen />}
+              {activeTab === 'squads' && <SquadScreen />}
+              {activeTab === 'ducks' && <DuckScreen />}
+              {activeTab === 'garage' && <GarageScreen />}
+              {activeTab === 'tracks' && <TracksScreen />}
+              {activeTab === 'rewards' && <RewardsScreen />}
+              {activeTab === 'friends' && <FriendsScreen />}
+              {activeTab === 'airdrop' && <AirdropScreen />}
+              {activeTab === 'wallet' && <WalletScreen />}
+              {activeTab === 'shop' && <ShopScreen />}
+              {activeTab === 'wheel' && <LuckyWheelScreen />}
+              {activeTab === 'achievements' && <AchievementsScreen />}
+              {activeTab === 'boxes' && <MysteryBoxScreen />}
+              {activeTab === 'racing' && <RacingScreen telegramId={String(player.telegramId)} />}
+            </Suspense>
           </motion.main>
         </AnimatePresence>
 

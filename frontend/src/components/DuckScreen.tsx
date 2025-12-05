@@ -172,3 +172,5 @@ function StatUpgrade({ label, level, description }: { label: string; level: numb
     </div>
   );
 }
+
+export default DuckScreen;

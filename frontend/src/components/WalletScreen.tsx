@@ -275,3 +275,5 @@ export function WalletScreen() {
     </div>
   );
 }
+
+export default WalletScreen;

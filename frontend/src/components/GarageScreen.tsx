@@ -206,3 +206,5 @@ function AccessoryCard({ icon, label, owned, cost, description, accessory }: Acc
     </motion.div>
   );
 }
+
+export default GarageScreen;

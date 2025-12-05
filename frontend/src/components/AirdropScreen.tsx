@@ -359,3 +359,5 @@ function EarnTip({ title, description, icon }: { title: string; description: str
     </div>
   );
 }
+
+export default AirdropScreen;

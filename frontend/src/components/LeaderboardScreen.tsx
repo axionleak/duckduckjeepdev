@@ -318,3 +318,5 @@ export function LeaderboardScreen() {
     </div>
   );
 }
+
+export default LeaderboardScreen;

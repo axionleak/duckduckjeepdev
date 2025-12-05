@@ -300,3 +300,5 @@ export function FriendsScreen() {
     </div>
   );
 }
+
+export default FriendsScreen;

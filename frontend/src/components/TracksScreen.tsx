@@ -125,3 +125,5 @@ export function TracksScreen() {
     </div>
   );
 }
+
+export default TracksScreen;
