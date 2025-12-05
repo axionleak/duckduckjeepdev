@@ -1,9 +1,9 @@
-// Duck Duck Jeep - Squad/Team Screen (Connected to Backend)
+// Duck Duck Jeep - Squad/Team Screen (Simplified & Fixed)
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
-  Users, Trophy, Crown, Search, Star, LogOut, Loader2, Globe, Lock, RefreshCw
+  Users, Crown, Search, Star, LogOut, Loader2, Globe, RefreshCw
 } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import { squadsApi } from '../api/client';
@@ -19,9 +19,8 @@ interface Squad {
   leaderId?: string;
   leaderName?: string;
   isPublic?: boolean;
-  isOwner?: boolean;
-  description?: string;
-  createdAt?: number;
+  myRole?: string;
+  myContribution?: number;
 }
 
 interface SquadMember {
@@ -32,26 +31,17 @@ interface SquadMember {
   joinedAt: number;
 }
 
-interface JoinedSquad extends Squad {
-  myRole: string;
-  myContribution: number;
-}
-
 export function SquadScreen() {
   const [activeTab, setActiveTab] = useState<'my-squad' | 'browse' | 'create'>('my-squad');
-  const [ownedSquad, setOwnedSquad] = useState<Squad | null>(null);
-  const [joinedSquad, setJoinedSquad] = useState<JoinedSquad | null>(null);
-  const [ownedSquadMembers, setOwnedSquadMembers] = useState<SquadMember[]>([]);
-  const [joinedSquadMembers, setJoinedSquadMembers] = useState<SquadMember[]>([]);
+  const [mySquad, setMySquad] = useState<Squad | null>(null);
+  const [mySquadMembers, setMySquadMembers] = useState<SquadMember[]>([]);
   const [publicSquads, setPublicSquads] = useState<Squad[]>([]);
-  const [leaderboard, setLeaderboard] = useState<Squad[]>([]);
   const [loading, setLoading] = useState(true);
   const [joining, setJoining] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [showOwnedMembers, setShowOwnedMembers] = useState(false);
-  const [showJoinedMembers, setShowJoinedMembers] = useState(false);
+  const [showMembers, setShowMembers] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [hasCreatedSquad, setHasCreatedSquad] = useState(false);
+  const [hasOwnSquad, setHasOwnSquad] = useState(false);
   
   // Create squad form
   const [newSquadName, setNewSquadName] = useState('');
@@ -62,119 +52,105 @@ export function SquadScreen() {
   
   const { player } = useGameStore();
 
-  // Fetch data whenever player becomes available or changes
-  useEffect(() => {
-    if (player?.telegramId) {
-      console.log('🦆 SquadScreen: fetching data for', player.telegramId);
-      fetchData();
-    }
-  }, [player?.telegramId]);
-
-  // Also ensure we fetch on mount after a delay to catch refresh cases
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      const currentPlayer = useGameStore.getState().player;
-      if (currentPlayer?.telegramId) {
-        console.log('🦆 SquadScreen: delayed fetch for', currentPlayer.telegramId);
-        fetchData();
-      }
-    }, 500);
-    return () => clearTimeout(timer);
-  }, []);
-
-  const fetchData = async () => {
-    if (!player) {
-      console.log('🦆 SquadScreen: No player, skipping fetch');
+  const fetchData = useCallback(async () => {
+    const currentPlayer = player || useGameStore.getState().player;
+    if (!currentPlayer?.telegramId) {
+      console.log('🦆 SquadScreen: No player available');
+      setLoading(false);
       return;
     }
+    
+    console.log('🦆 SquadScreen: Fetching for player', currentPlayer.telegramId);
     setLoading(true);
-    console.log('🦆 SquadScreen: Fetching data for player', player.telegramId);
     
     try {
-      // Fetch user's squads (owned + joined)
-      const mySquadRes = await squadsApi.getUserSquad(String(player.telegramId));
-      console.log('🦆 SquadScreen: getUserSquad response:', mySquadRes);
+      // Fetch user's squad info
+      const userSquadRes = await squadsApi.getUserSquad(String(currentPlayer.telegramId));
+      console.log('🦆 User squad response:', userSquadRes);
       
-      if (mySquadRes.data?.success) {
-        // Set owned squad
-        if (mySquadRes.data.ownedSquad) {
-          console.log('🦆 SquadScreen: Setting owned squad:', mySquadRes.data.ownedSquad);
-          setOwnedSquad(mySquadRes.data.ownedSquad);
-          setHasCreatedSquad(true);
+      if (userSquadRes.data?.success) {
+        // Set the squad the user is currently in
+        if (userSquadRes.data.joinedSquad) {
+          setMySquad(userSquadRes.data.joinedSquad);
           
-          // Fetch owned squad members
-          const detailRes = await squadsApi.get(mySquadRes.data.ownedSquad.id);
-          console.log('🦆 SquadScreen: Owned squad details:', detailRes);
+          // Fetch members
+          const detailRes = await squadsApi.get(userSquadRes.data.joinedSquad.id);
           if (detailRes.data?.success) {
-            setOwnedSquadMembers(detailRes.data.members || []);
+            setMySquadMembers(detailRes.data.members || []);
           }
         } else {
-          setOwnedSquad(null);
-          setHasCreatedSquad(false);
+          setMySquad(null);
+          setMySquadMembers([]);
         }
         
-        // Set joined squad
-        if (mySquadRes.data.joinedSquad) {
-          console.log('🦆 SquadScreen: Setting joined squad:', mySquadRes.data.joinedSquad);
-          setJoinedSquad(mySquadRes.data.joinedSquad);
-          
-          // Fetch joined squad members
-          const detailRes = await squadsApi.get(mySquadRes.data.joinedSquad.id);
-          console.log('🦆 SquadScreen: Joined squad details:', detailRes);
-          if (detailRes.data?.success) {
-            setJoinedSquadMembers(detailRes.data.members || []);
-          }
-        } else {
-          setJoinedSquad(null);
-          setJoinedSquadMembers([]);
-        }
-      } else {
-        console.log('🦆 SquadScreen: getUserSquad failed or no data');
+        // Track if user has created a squad
+        setHasOwnSquad(!!userSquadRes.data.ownedSquad);
       }
       
-      // Fetch public squads
-      const publicRes = await squadsApi.list(20, 0);
-      console.log('🦆 SquadScreen: Public squads response:', publicRes);
+      // Fetch public squads for browsing
+      const publicRes = await squadsApi.list(50, 0);
+      console.log('🦆 Public squads response:', publicRes);
+      
       if (publicRes.data?.success) {
         setPublicSquads(publicRes.data.squads || []);
       }
       
-      // Fetch leaderboard
-      const lbRes = await squadsApi.leaderboard();
-      if (lbRes.data?.success) {
-        setLeaderboard(lbRes.data.leaderboard || []);
-      }
     } catch (error) {
-      console.error('🦆 SquadScreen: Failed to fetch squad data:', error);
+      console.error('🦆 SquadScreen fetch error:', error);
     } finally {
       setLoading(false);
     }
-  };
+  }, [player]);
+
+  // Initial fetch
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
+
+  // Also fetch when player changes
+  useEffect(() => {
+    if (player?.telegramId) {
+      fetchData();
+    }
+  }, [player?.telegramId, fetchData]);
 
   const handleJoinSquad = async (squadId: string) => {
-    if (!player || joining) return;
+    const currentPlayer = player || useGameStore.getState().player;
+    if (!currentPlayer || joining) return;
+    
     setJoining(squadId);
+    setErrorMessage(null);
+    
     try {
-      const response = await squadsApi.join(squadId, String(player.telegramId));
+      const response = await squadsApi.join(squadId, String(currentPlayer.telegramId));
+      console.log('🦆 Join response:', response);
+      
       if (response.data?.success) {
         await fetchData();
         setActiveTab('my-squad');
+      } else if (response.error) {
+        setErrorMessage(response.error);
       }
     } catch (error) {
       console.error('Failed to join squad:', error);
+      setErrorMessage('Failed to join squad');
     } finally {
       setJoining(null);
     }
   };
 
   const handleLeaveSquad = async () => {
-    if (!player || !joinedSquad) return;
+    const currentPlayer = player || useGameStore.getState().player;
+    if (!currentPlayer || !mySquad) return;
+    
     try {
-      const response = await squadsApi.leave(joinedSquad.id, String(player.telegramId));
+      const response = await squadsApi.leave(mySquad.id, String(currentPlayer.telegramId));
       if (response.data?.success) {
-        setJoinedSquad(null);
-        setJoinedSquadMembers([]);
+        setMySquad(null);
+        setMySquadMembers([]);
         await fetchData();
+      } else if (response.error) {
+        setErrorMessage(response.error);
       }
     } catch (error) {
       console.error('Failed to leave squad:', error);
@@ -182,22 +158,29 @@ export function SquadScreen() {
   };
 
   const handleCreateSquad = async () => {
-    if (!player || !newSquadName || !newSquadTag) return;
+    const currentPlayer = player || useGameStore.getState().player;
+    if (!currentPlayer || !newSquadName || !newSquadTag) return;
+    
     setCreating(true);
     setErrorMessage(null);
+    
     try {
       const response = await squadsApi.create({
-        telegramId: String(player.telegramId),
+        telegramId: String(currentPlayer.telegramId),
         name: newSquadName,
         tag: newSquadTag,
         logo: newSquadLogo,
         isPublic: newSquadPublic,
       });
+      
+      console.log('🦆 Create squad response:', response);
+      
       if (response.data?.success) {
         await fetchData();
         setActiveTab('my-squad');
         setNewSquadName('');
         setNewSquadTag('');
+        setNewSquadLogo('🦆');
       } else if (response.error) {
         setErrorMessage(response.error);
       }
@@ -228,9 +211,6 @@ export function SquadScreen() {
     s.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
     s.tag.toLowerCase().includes(searchQuery.toLowerCase())
   );
-
-  // Check if user is viewing their own squad (created and joined same squad)
-  const isInOwnSquad = ownedSquad && joinedSquad && ownedSquad.id === joinedSquad.id;
 
   if (loading) {
     return (
@@ -280,258 +260,88 @@ export function SquadScreen() {
       </div>
       
       <div className="flex-1 overflow-y-auto px-4">
-        {/* My Squad Tab */}
+        
+        {/* ==================== MY SQUAD TAB ==================== */}
         {activeTab === 'my-squad' && (
           <div className="space-y-4 py-4">
-            
-            {/* Show owned squad if exists and NOT in own squad (left it but still owns it) */}
-            {ownedSquad && !isInOwnSquad && (
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="bg-gradient-to-br from-yellow-600/20 to-orange-600/20 rounded-2xl p-5 border border-yellow-500/30"
-              >
-                <div className="flex items-center gap-2 mb-3">
-                  <Crown className="w-5 h-5 text-yellow-400" />
-                  <span className="text-yellow-400 font-bold text-sm">YOUR SQUAD (Owner)</span>
-                </div>
-                
-                <div className="flex items-center gap-4 mb-4">
-                  <div className="text-5xl">{ownedSquad.logo}</div>
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-xl font-bold text-white">{ownedSquad.name}</h2>
-                      <span className="bg-yellow-500/30 text-yellow-400 text-xs px-2 py-0.5 rounded-full">
-                        [{ownedSquad.tag}]
-                      </span>
-                    </div>
-                    <p className="text-gray-400 text-sm">{ownedSquad.memberCount} members</p>
-                    <div className="flex items-center gap-2 mt-1">
-                      {ownedSquad.isPublic ? (
-                        <span className="flex items-center gap-1 text-green-400 text-xs">
-                          <Globe className="w-3 h-3" /> Public
-                        </span>
-                      ) : (
-                        <span className="flex items-center gap-1 text-orange-400 text-xs">
-                          <Lock className="w-3 h-3" /> Private
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-                
-                {/* Stats */}
-                <div className="grid grid-cols-2 gap-3 mb-4">
-                  <div className="bg-gray-800/50 rounded-xl p-3 text-center">
-                    <p className="text-xl font-bold text-yellow-400">{formatNumber(ownedSquad.totalQuack)}</p>
-                    <p className="text-xs text-gray-400">Total $QUACK</p>
-                  </div>
-                  <div className="bg-gray-800/50 rounded-xl p-3 text-center">
-                    <p className="text-xl font-bold text-green-400">{formatNumber(ownedSquad.weeklyQuack)}</p>
-                    <p className="text-xs text-gray-400">This Week</p>
-                  </div>
-                </div>
-                
-                {/* Actions */}
-                <motion.button
-                  whileTap={{ scale: 0.95 }}
-                  onClick={() => setShowOwnedMembers(!showOwnedMembers)}
-                  className="w-full bg-yellow-500/20 text-yellow-400 py-2 rounded-xl flex items-center justify-center gap-2"
+            {mySquad ? (
+              <>
+                {/* Squad Card */}
+                <motion.div
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="bg-gradient-to-br from-yellow-600/20 via-blue-600/20 to-purple-600/20 rounded-2xl p-5 border border-yellow-500/30"
                 >
-                  <Users className="w-4 h-4" />
-                  {showOwnedMembers ? 'Hide Members' : 'View Members'}
-                </motion.button>
-                
-                {/* Members List */}
-                <AnimatePresence>
-                  {showOwnedMembers && (
-                    <motion.div
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: 'auto' }}
-                      exit={{ opacity: 0, height: 0 }}
-                      className="space-y-2 mt-4"
-                    >
-                      {ownedSquadMembers.map((member, idx) => (
-                        <div key={member.telegramId} className="bg-gray-800/50 rounded-xl p-3 flex items-center gap-3">
-                          <span className="text-gray-500 w-6">#{idx + 1}</span>
-                          <div className="flex-1">
-                            <div className="flex items-center gap-2">
-                              <span className="text-white font-medium">{member.username}</span>
-                              {getRoleBadge(member.role)}
-                            </div>
-                          </div>
-                          <span className="text-yellow-400 font-bold">{formatNumber(member.contribution)}</span>
-                        </div>
-                      ))}
-                      {ownedSquadMembers.length === 0 && (
-                        <p className="text-gray-500 text-center py-2">No members yet</p>
-                      )}
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </motion.div>
-            )}
-            
-            {/* Show joined squad if different from owned */}
-            {joinedSquad && !isInOwnSquad && (
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="bg-gradient-to-br from-blue-600/20 to-purple-600/20 rounded-2xl p-5 border border-blue-500/30"
-              >
-                <div className="flex items-center gap-2 mb-3">
-                  <Users className="w-5 h-5 text-blue-400" />
-                  <span className="text-blue-400 font-bold text-sm">JOINED SQUAD</span>
-                </div>
-                
-                <div className="flex items-center gap-4 mb-4">
-                  <div className="text-5xl">{joinedSquad.logo}</div>
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-xl font-bold text-white">{joinedSquad.name}</h2>
-                      <span className="bg-blue-500/30 text-blue-400 text-xs px-2 py-0.5 rounded-full">
-                        [{joinedSquad.tag}]
-                      </span>
-                    </div>
-                    <p className="text-gray-400 text-sm">{joinedSquad.memberCount} members</p>
-                    <p className="text-purple-400 text-sm">Your role: {joinedSquad.myRole}</p>
+                  <div className="flex items-center gap-2 mb-3">
+                    <Crown className="w-5 h-5 text-yellow-400" />
+                    <span className="text-yellow-400 font-bold text-sm">
+                      {mySquad.myRole === 'leader' ? 'YOUR SQUAD (Leader)' : 'JOINED SQUAD'}
+                    </span>
                   </div>
-                </div>
-                
-                {/* Stats */}
-                <div className="grid grid-cols-3 gap-3 mb-4">
-                  <div className="bg-gray-800/50 rounded-xl p-3 text-center">
-                    <p className="text-xl font-bold text-yellow-400">{formatNumber(joinedSquad.totalQuack)}</p>
-                    <p className="text-xs text-gray-400">Total $QUACK</p>
-                  </div>
-                  <div className="bg-gray-800/50 rounded-xl p-3 text-center">
-                    <p className="text-xl font-bold text-green-400">{formatNumber(joinedSquad.weeklyQuack)}</p>
-                    <p className="text-xs text-gray-400">This Week</p>
-                  </div>
-                  <div className="bg-gray-800/50 rounded-xl p-3 text-center">
-                    <p className="text-xl font-bold text-purple-400">{formatNumber(joinedSquad.myContribution)}</p>
-                    <p className="text-xs text-gray-400">Your Contrib</p>
-                  </div>
-                </div>
-                
-                {/* Actions */}
-                <div className="flex gap-2">
-                  <motion.button
-                    whileTap={{ scale: 0.95 }}
-                    onClick={() => setShowJoinedMembers(!showJoinedMembers)}
-                    className="flex-1 bg-blue-500/20 text-blue-400 py-2 rounded-xl flex items-center justify-center gap-2"
-                  >
-                    <Users className="w-4 h-4" />
-                    Members
-                  </motion.button>
-                  <motion.button
-                    whileTap={{ scale: 0.95 }}
-                    onClick={handleLeaveSquad}
-                    className="bg-red-500/20 text-red-400 px-4 py-2 rounded-xl flex items-center gap-2"
-                  >
-                    <LogOut className="w-4 h-4" />
-                  </motion.button>
-                </div>
-                
-                {/* Members List */}
-                <AnimatePresence>
-                  {showJoinedMembers && (
-                    <motion.div
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: 'auto' }}
-                      exit={{ opacity: 0, height: 0 }}
-                      className="space-y-2 mt-4"
-                    >
-                      {joinedSquadMembers.map((member, idx) => (
-                        <div key={member.telegramId} className="bg-gray-800/50 rounded-xl p-3 flex items-center gap-3">
-                          <span className="text-gray-500 w-6">#{idx + 1}</span>
-                          <div className="flex-1">
-                            <div className="flex items-center gap-2">
-                              <span className="text-white font-medium">{member.username}</span>
-                              {getRoleBadge(member.role)}
-                            </div>
-                          </div>
-                          <span className="text-yellow-400 font-bold">{formatNumber(member.contribution)}</span>
-                        </div>
-                      ))}
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </motion.div>
-            )}
-            
-            {/* If user is in their own squad, show combined view */}
-            {isInOwnSquad && joinedSquad && (
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="bg-gradient-to-br from-yellow-600/20 via-blue-600/20 to-purple-600/20 rounded-2xl p-5 border border-yellow-500/30"
-              >
-                <div className="flex items-center gap-2 mb-3">
-                  <Crown className="w-5 h-5 text-yellow-400" />
-                  <span className="text-yellow-400 font-bold text-sm">YOUR SQUAD (Leader)</span>
-                </div>
-                
-                <div className="flex items-center gap-4 mb-4">
-                  <div className="text-5xl">{joinedSquad.logo}</div>
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-xl font-bold text-white">{joinedSquad.name}</h2>
-                      <span className="bg-yellow-500/30 text-yellow-400 text-xs px-2 py-0.5 rounded-full">
-                        [{joinedSquad.tag}]
-                      </span>
-                    </div>
-                    <p className="text-gray-400 text-sm">{joinedSquad.memberCount} members</p>
-                    <div className="flex items-center gap-2 mt-1">
-                      {ownedSquad?.isPublic ? (
-                        <span className="flex items-center gap-1 text-green-400 text-xs">
-                          <Globe className="w-3 h-3" /> Public
+                  
+                  <div className="flex items-center gap-4 mb-4">
+                    <div className="text-5xl">{mySquad.logo}</div>
+                    <div className="flex-1">
+                      <div className="flex items-center gap-2">
+                        <h2 className="text-xl font-bold text-white">{mySquad.name}</h2>
+                        <span className="bg-yellow-500/30 text-yellow-400 text-xs px-2 py-0.5 rounded-full">
+                          [{mySquad.tag}]
                         </span>
-                      ) : (
-                        <span className="flex items-center gap-1 text-orange-400 text-xs">
-                          <Lock className="w-3 h-3" /> Private
-                        </span>
-                      )}
+                      </div>
+                      <p className="text-gray-400 text-sm">{mySquad.memberCount} members</p>
+                      <p className="text-purple-400 text-sm capitalize">Role: {mySquad.myRole}</p>
                     </div>
                   </div>
-                </div>
-                
-                {/* Stats */}
-                <div className="grid grid-cols-3 gap-3 mb-4">
-                  <div className="bg-gray-800/50 rounded-xl p-3 text-center">
-                    <p className="text-xl font-bold text-yellow-400">{formatNumber(joinedSquad.totalQuack)}</p>
-                    <p className="text-xs text-gray-400">Total $QUACK</p>
+                  
+                  {/* Stats */}
+                  <div className="grid grid-cols-3 gap-3 mb-4">
+                    <div className="bg-gray-800/50 rounded-xl p-3 text-center">
+                      <p className="text-xl font-bold text-yellow-400">{formatNumber(mySquad.totalQuack)}</p>
+                      <p className="text-xs text-gray-400">Total $QUACK</p>
+                    </div>
+                    <div className="bg-gray-800/50 rounded-xl p-3 text-center">
+                      <p className="text-xl font-bold text-green-400">{formatNumber(mySquad.weeklyQuack)}</p>
+                      <p className="text-xs text-gray-400">This Week</p>
+                    </div>
+                    <div className="bg-gray-800/50 rounded-xl p-3 text-center">
+                      <p className="text-xl font-bold text-purple-400">{formatNumber(mySquad.myContribution || 0)}</p>
+                      <p className="text-xs text-gray-400">Your Contrib</p>
+                    </div>
                   </div>
-                  <div className="bg-gray-800/50 rounded-xl p-3 text-center">
-                    <p className="text-xl font-bold text-green-400">{formatNumber(joinedSquad.weeklyQuack)}</p>
-                    <p className="text-xs text-gray-400">This Week</p>
+                  
+                  {/* Actions */}
+                  <div className="flex gap-2">
+                    <motion.button
+                      whileTap={{ scale: 0.95 }}
+                      onClick={() => setShowMembers(!showMembers)}
+                      className="flex-1 bg-blue-500/20 text-blue-400 py-2 rounded-xl flex items-center justify-center gap-2"
+                    >
+                      <Users className="w-4 h-4" />
+                      {showMembers ? 'Hide' : 'View'} Members
+                    </motion.button>
+                    {mySquad.myRole !== 'leader' && (
+                      <motion.button
+                        whileTap={{ scale: 0.95 }}
+                        onClick={handleLeaveSquad}
+                        className="bg-red-500/20 text-red-400 px-4 py-2 rounded-xl flex items-center gap-2"
+                      >
+                        <LogOut className="w-4 h-4" />
+                      </motion.button>
+                    )}
                   </div>
-                  <div className="bg-gray-800/50 rounded-xl p-3 text-center">
-                    <p className="text-xl font-bold text-purple-400">{formatNumber(joinedSquad.myContribution)}</p>
-                    <p className="text-xs text-gray-400">Your Contrib</p>
-                  </div>
-                </div>
-                
-                {/* Actions */}
-                <motion.button
-                  whileTap={{ scale: 0.95 }}
-                  onClick={() => setShowOwnedMembers(!showOwnedMembers)}
-                  className="w-full bg-yellow-500/20 text-yellow-400 py-2 rounded-xl flex items-center justify-center gap-2"
-                >
-                  <Users className="w-4 h-4" />
-                  {showOwnedMembers ? 'Hide Members' : 'View Members'}
-                </motion.button>
+                </motion.div>
                 
                 {/* Members List */}
                 <AnimatePresence>
-                  {showOwnedMembers && (
+                  {showMembers && (
                     <motion.div
                       initial={{ opacity: 0, height: 0 }}
                       animate={{ opacity: 1, height: 'auto' }}
                       exit={{ opacity: 0, height: 0 }}
-                      className="space-y-2 mt-4"
+                      className="bg-gray-800/30 rounded-xl p-4 space-y-2"
                     >
-                      {ownedSquadMembers.map((member, idx) => (
+                      <h3 className="text-white font-bold mb-3">Squad Members ({mySquadMembers.length})</h3>
+                      {mySquadMembers.length > 0 ? mySquadMembers.map((member, idx) => (
                         <div key={member.telegramId} className="bg-gray-800/50 rounded-xl p-3 flex items-center gap-3">
                           <span className="text-gray-500 w-6">#{idx + 1}</span>
                           <div className="flex-1">
@@ -542,18 +352,15 @@ export function SquadScreen() {
                           </div>
                           <span className="text-yellow-400 font-bold">{formatNumber(member.contribution)}</span>
                         </div>
-                      ))}
-                      {ownedSquadMembers.length === 0 && (
-                        <p className="text-gray-500 text-center py-2">No members yet</p>
+                      )) : (
+                        <p className="text-gray-500 text-center">No members found</p>
                       )}
                     </motion.div>
                   )}
                 </AnimatePresence>
-              </motion.div>
-            )}
-            
-            {/* No squad state */}
-            {!ownedSquad && !joinedSquad && (
+              </>
+            ) : (
+              /* No Squad State */
               <div className="text-center py-12">
                 <Users className="w-16 h-16 text-gray-600 mx-auto mb-4" />
                 <h3 className="text-xl font-bold text-white mb-2">No Squad Yet</h3>
@@ -576,40 +383,10 @@ export function SquadScreen() {
                 </div>
               </div>
             )}
-            
-            {/* Leaderboard */}
-            {leaderboard.length > 0 && (
-              <div className="mt-6">
-                <h3 className="text-white font-bold mb-3 flex items-center gap-2">
-                  <Trophy className="w-5 h-5 text-yellow-400" />
-                  Top Squads
-                </h3>
-                <div className="space-y-2">
-                  {leaderboard.slice(0, 5).map((squad, idx) => (
-                    <div key={squad.id} className="bg-gray-800/50 rounded-xl p-3 flex items-center gap-3">
-                      <span className={`w-8 h-8 rounded-full flex items-center justify-center font-bold ${
-                        idx === 0 ? 'bg-yellow-500 text-black' :
-                        idx === 1 ? 'bg-gray-400 text-black' :
-                        idx === 2 ? 'bg-orange-600 text-white' :
-                        'bg-gray-700 text-gray-400'
-                      }`}>
-                        {idx + 1}
-                      </span>
-                      <span className="text-2xl">{squad.logo}</span>
-                      <div className="flex-1">
-                        <p className="text-white font-medium">{squad.name}</p>
-                        <p className="text-gray-400 text-xs">{squad.memberCount} members</p>
-                      </div>
-                      <span className="text-yellow-400 font-bold">{formatNumber(squad.totalQuack)}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
         )}
         
-        {/* Browse Tab */}
+        {/* ==================== BROWSE TAB ==================== */}
         {activeTab === 'browse' && (
           <div className="py-4 space-y-4">
             {/* Search */}
@@ -620,20 +397,22 @@ export function SquadScreen() {
                 placeholder="Search squads..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    // Clear search to show all squads, or keep current filter
-                  }
-                }}
+                onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
                 className="w-full bg-gray-800 text-white pl-10 pr-4 py-3 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
             
-            {/* Info text */}
+            {/* Count */}
             <p className="text-gray-400 text-sm text-center">
-              {publicSquads.length} public squad{publicSquads.length !== 1 ? 's' : ''} available to join
+              {filteredSquads.length} public squad{filteredSquads.length !== 1 ? 's' : ''} available
             </p>
+            
+            {/* Error Message */}
+            {errorMessage && (
+              <div className="bg-red-500/20 border border-red-500 rounded-xl p-3 text-red-400 text-sm">
+                {errorMessage}
+              </div>
+            )}
             
             {/* Squad List */}
             <div className="space-y-3">
@@ -664,16 +443,16 @@ export function SquadScreen() {
                     <motion.button
                       whileTap={{ scale: 0.95 }}
                       onClick={() => handleJoinSquad(squad.id)}
-                      disabled={!!joinedSquad || joining === squad.id}
+                      disabled={!!mySquad || joining === squad.id}
                       className={`px-4 py-2 rounded-xl font-bold text-sm ${
-                        joinedSquad ? 'bg-gray-600 text-gray-400' :
+                        mySquad ? 'bg-gray-600 text-gray-400 cursor-not-allowed' :
                         joining === squad.id ? 'bg-gray-600 text-gray-400' :
                         'bg-blue-500 text-white'
                       }`}
                     >
                       {joining === squad.id ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : joinedSquad ? 'In Squad' : 'Join'}
+                      ) : mySquad ? 'In Squad' : 'Join'}
                     </motion.button>
                   </div>
                 </motion.div>
@@ -681,10 +460,7 @@ export function SquadScreen() {
                 <div className="text-center py-8">
                   <Users className="w-12 h-12 text-gray-600 mx-auto mb-3" />
                   <p className="text-gray-500">
-                    {searchQuery ? 'No squads match your search' : 'No public squads available yet'}
-                  </p>
-                  <p className="text-gray-600 text-sm mt-1">
-                    Be the first to create one!
+                    {searchQuery ? 'No squads match your search' : 'No public squads yet'}
                   </p>
                 </div>
               )}
@@ -692,35 +468,26 @@ export function SquadScreen() {
           </div>
         )}
         
-        {/* Create Tab */}
+        {/* ==================== CREATE TAB ==================== */}
         {activeTab === 'create' && (
           <div className="py-4 space-y-4">
-            {hasCreatedSquad ? (
+            {hasOwnSquad ? (
               <div className="text-center py-12">
                 <Crown className="w-16 h-16 text-yellow-500 mx-auto mb-4" />
                 <h3 className="text-xl font-bold text-white mb-2">You Already Own a Squad</h3>
-                <p className="text-gray-400 mb-4">Each user can only create one squad.</p>
-                {ownedSquad && (
-                  <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-xl p-4 text-left">
-                    <div className="flex items-center gap-3">
-                      <span className="text-4xl">{ownedSquad.logo}</span>
-                      <div>
-                        <h4 className="text-white font-bold">{ownedSquad.name}</h4>
-                        <p className="text-yellow-400 text-sm">[{ownedSquad.tag}]</p>
-                      </div>
-                    </div>
-                  </div>
-                )}
+                <p className="text-gray-400">Each user can only create one squad.</p>
               </div>
-            ) : joinedSquad ? (
+            ) : mySquad ? (
               <div className="text-center py-12">
-                <p className="text-gray-400">You must leave your current squad before creating a new one.</p>
+                <Users className="w-16 h-16 text-blue-500 mx-auto mb-4" />
+                <h3 className="text-xl font-bold text-white mb-2">Leave Current Squad First</h3>
+                <p className="text-gray-400 mb-4">You must leave your current squad before creating a new one.</p>
                 <motion.button
                   whileTap={{ scale: 0.95 }}
                   onClick={handleLeaveSquad}
-                  className="mt-4 bg-red-500/20 text-red-400 px-6 py-3 rounded-xl font-bold"
+                  className="bg-red-500/20 text-red-400 px-6 py-3 rounded-xl font-bold"
                 >
-                  Leave Current Squad
+                  Leave Squad
                 </motion.button>
               </div>
             ) : (
@@ -731,7 +498,7 @@ export function SquadScreen() {
                 
                 {/* Logo Picker */}
                 <div className="flex flex-wrap gap-2 justify-center mb-4">
-                  {['🦆', '🚙', '👑', '⚡', '💎', '🔥', '🎯', '🏆', '⭐', '🌟'].map((emoji) => (
+                  {['🦆', '🚙', '👑', '⚡', '💎', '🔥', '🎯', '🏆', '⭐', '🌟', '🦅', '🐺'].map((emoji) => (
                     <motion.button
                       key={emoji}
                       whileTap={{ scale: 0.9 }}
@@ -758,12 +525,12 @@ export function SquadScreen() {
                   type="text"
                   placeholder="Tag (3-5 letters)"
                   value={newSquadTag}
-                  onChange={(e) => setNewSquadTag(e.target.value.toUpperCase())}
+                  onChange={(e) => setNewSquadTag(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
                   maxLength={5}
                   className="w-full bg-gray-800 text-white px-4 py-3 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
                 
-                <label className="flex items-center gap-3 text-white">
+                <label className="flex items-center gap-3 text-white p-2">
                   <input
                     type="checkbox"
                     checked={newSquadPublic}
