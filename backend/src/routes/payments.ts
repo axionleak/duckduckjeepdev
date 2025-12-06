@@ -720,4 +720,61 @@ router.get('/conservation-wallet', async (req: Request, res: Response) => {
   }
 });
 
+// ============================================
+// GET /api/payments/conservation-milestones
+// Get conservation fund milestones and achievements 🦆🎯
+// ============================================
+const MILESTONES = [
+  { amount: 100, name: 'First Ripple', emoji: '🌊', message: '$100 raised! The first step toward saving ducks!' },
+  { amount: 500, name: 'Pond Starter', emoji: '🪷', message: '$500 raised! Enough to protect a small wetland!' },
+  { amount: 1000, name: 'Wetland Guardian', emoji: '🦆', message: '$1,000 raised! Real impact for real ducks!' },
+  { amount: 5000, name: 'Habitat Hero', emoji: '🏆', message: '$5,000 raised! Multiple habitats can be protected!' },
+  { amount: 10000, name: 'Duck Dynasty', emoji: '👑', message: '$10,000 raised! You\'re changing duck lives!' },
+  { amount: 50000, name: 'Conservation Champion', emoji: '🌟', message: '$50,000 raised! Major land purchase incoming!' },
+  { amount: 100000, name: 'Sanctuary Builder', emoji: '🏛️', message: '$100,000 raised! Building a duck sanctuary!' },
+  { amount: 500000, name: 'Wildlife Legend', emoji: '🌍', message: '$500,000 raised! Half way to our first land purchase!' },
+  { amount: 1000000, name: 'Million Duck March', emoji: '🎉', message: '$1,000,000 raised! LAND PURCHASE TIME! 🦆🏡' },
+];
+
+router.get('/conservation-milestones', async (req: Request, res: Response) => {
+  try {
+    // Get current fund total
+    const fundResult = await query(
+      'SELECT total_usd FROM conservation_fund WHERE id = 1'
+    );
+    const currentAmount = parseFloat(fundResult.rows[0]?.total_usd || '0');
+
+    // Determine which milestones are reached
+    const milestonesWithStatus = MILESTONES.map(m => ({
+      ...m,
+      reached: currentAmount >= m.amount,
+      current: currentAmount >= m.amount && (!MILESTONES.find(next => next.amount > m.amount && currentAmount >= next.amount)),
+      progress: Math.min((currentAmount / m.amount) * 100, 100).toFixed(1)
+    }));
+
+    // Find next milestone
+    const nextMilestone = MILESTONES.find(m => currentAmount < m.amount);
+    const amountToNext = nextMilestone ? nextMilestone.amount - currentAmount : 0;
+
+    // Count reached milestones
+    const reachedCount = MILESTONES.filter(m => currentAmount >= m.amount).length;
+
+    res.json({
+      success: true,
+      currentAmount: currentAmount.toFixed(2),
+      milestones: milestonesWithStatus,
+      nextMilestone: nextMilestone ? {
+        ...nextMilestone,
+        amountNeeded: amountToNext.toFixed(2),
+        progressPercent: ((currentAmount / nextMilestone.amount) * 100).toFixed(1)
+      } : null,
+      reachedCount,
+      totalMilestones: MILESTONES.length
+    });
+  } catch (error) {
+    console.error('Error fetching milestones:', error);
+    res.status(500).json({ error: 'Failed to fetch milestones' });
+  }
+});
+
 export default router;

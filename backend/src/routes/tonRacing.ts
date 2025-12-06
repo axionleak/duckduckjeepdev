@@ -992,4 +992,127 @@ async function endRace(entryFeeTon: number) {
   }, 30000);
 }
 
+// ============================================
+// GET /api/ton-racing/my-history/:telegramId
+// Get user's race history, wins, and earnings
+// ============================================
+router.get('/my-history/:telegramId', async (req: Request, res: Response) => {
+  try {
+    const { telegramId } = req.params;
+    const limit = parseInt(req.query.limit as string) || 20;
+
+    // Get race results for this user
+    const resultsQuery = await query(`
+      SELECT 
+        r.telegram_id,
+        r.username,
+        r.position,
+        r.taps,
+        r.prize_ton,
+        r.mystery_box_awarded,
+        r.created_at,
+        t.entry_fee_ton,
+        t.player_count,
+        t.pot_amount_ton
+      FROM race_results_ton r
+      LEFT JOIN ton_races t ON r.created_at BETWEEN t.race_started_at AND t.race_ended_at + 60000
+      WHERE r.telegram_id = $1
+      ORDER BY r.created_at DESC
+      LIMIT $2
+    `, [telegramId, limit]);
+
+    // Calculate stats
+    const races = resultsQuery.rows;
+    const totalRaces = races.length;
+    const wins = races.filter(r => r.position === 1).length;
+    const totalEarnings = races.reduce((sum, r) => sum + (parseFloat(r.prize_ton) || 0), 0);
+    const totalTaps = races.reduce((sum, r) => sum + (r.taps || 0), 0);
+    const mysteryBoxes = races.filter(r => r.mystery_box_awarded).length;
+
+    // Best finish
+    const bestPosition = races.length > 0 ? Math.min(...races.map(r => r.position)) : null;
+
+    // Win rate
+    const winRate = totalRaces > 0 ? ((wins / totalRaces) * 100).toFixed(1) : '0';
+
+    res.json({
+      success: true,
+      stats: {
+        totalRaces,
+        wins,
+        winRate: `${winRate}%`,
+        totalEarnings: totalEarnings.toFixed(4),
+        totalTaps,
+        mysteryBoxes,
+        bestPosition
+      },
+      history: races.map(r => ({
+        position: r.position,
+        taps: r.taps,
+        prizeTon: parseFloat(r.prize_ton) || 0,
+        entryFeeTon: parseFloat(r.entry_fee_ton) || 0,
+        playerCount: r.player_count || 0,
+        potAmountTon: parseFloat(r.pot_amount_ton) || 0,
+        mysteryBoxAwarded: r.mystery_box_awarded,
+        date: new Date(parseInt(r.created_at)).toISOString()
+      }))
+    });
+  } catch (error) {
+    console.error('Get race history error:', error);
+    res.status(500).json({ error: 'Failed to get race history' });
+  }
+});
+
+// ============================================
+// GET /api/ton-racing/leaderboard
+// Get global racing leaderboard
+// ============================================
+router.get('/leaderboard', async (req: Request, res: Response) => {
+  try {
+    const period = req.query.period || 'all'; // 'day', 'week', 'month', 'all'
+    
+    let timeFilter = '';
+    if (period === 'day') {
+      timeFilter = `AND r.created_at > ${Date.now() - 86400000}`;
+    } else if (period === 'week') {
+      timeFilter = `AND r.created_at > ${Date.now() - 604800000}`;
+    } else if (period === 'month') {
+      timeFilter = `AND r.created_at > ${Date.now() - 2592000000}`;
+    }
+
+    const leaderboardQuery = await query(`
+      SELECT 
+        r.telegram_id,
+        r.username,
+        COUNT(*) as total_races,
+        SUM(CASE WHEN r.position = 1 THEN 1 ELSE 0 END) as wins,
+        SUM(r.prize_ton) as total_earnings,
+        SUM(r.taps) as total_taps
+      FROM race_results_ton r
+      WHERE 1=1 ${timeFilter}
+      GROUP BY r.telegram_id, r.username
+      ORDER BY total_earnings DESC
+      LIMIT 50
+    `);
+
+    res.json({
+      success: true,
+      period,
+      leaderboard: leaderboardQuery.rows.map((row, index) => ({
+        rank: index + 1,
+        telegramId: row.telegram_id,
+        username: row.username,
+        totalRaces: parseInt(row.total_races),
+        wins: parseInt(row.wins),
+        winRate: ((parseInt(row.wins) / parseInt(row.total_races)) * 100).toFixed(1) + '%',
+        totalEarnings: parseFloat(row.total_earnings || 0).toFixed(4),
+        totalTaps: parseInt(row.total_taps)
+      }))
+    });
+  } catch (error) {
+    console.error('Get leaderboard error:', error);
+    res.status(500).json({ error: 'Failed to get leaderboard' });
+  }
+});
+
 export default router;
