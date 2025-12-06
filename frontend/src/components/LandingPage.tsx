@@ -219,7 +219,7 @@ export function LandingPage() {
               <p className="text-yellow-300/60 text-xs">Duck Savers</p>
             </div>
             <div className="bg-black/20 rounded-xl p-3 text-center">
-              <p className="text-2xl font-bold text-green-400">20%</p>
+              <p className="text-2xl font-bold text-green-400">30%</p>
               <p className="text-green-300/60 text-xs">Of Every Race</p>
             </div>
           </div>

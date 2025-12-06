@@ -61,6 +61,23 @@ interface RaceResult {
 // One active lobby per tier
 const activeLobbies: Map<number, RaceLobby> = new Map();
 
+// 🔒 ABUSE PREVENTION: Track used transaction hashes (prevent double-spend)
+const usedTxHashes: Set<string> = new Set();
+
+// 🔒 ABUSE PREVENTION: Rate limiting per user
+const lastJoinAttempt: Map<string, number> = new Map();
+const JOIN_COOLDOWN_MS = 5000; // 5 seconds between join attempts
+
+// 🔒 HELPER: Check if player is in ANY active lobby
+function isPlayerInAnyLobby(telegramId: string): { inLobby: boolean; lobbyTier?: number; lobbyStatus?: string } {
+  for (const [tier, lobby] of activeLobbies) {
+    if (lobby.status !== 'finished' && lobby.players.some(p => p.telegramId === telegramId)) {
+      return { inLobby: true, lobbyTier: tier, lobbyStatus: lobby.status };
+    }
+  }
+  return { inLobby: false };
+}
+
 // Helper to get or create lobby for a tier
 function getOrCreateLobby(entryFeeTon: number): RaceLobby {
   let lobby = activeLobbies.get(entryFeeTon);
@@ -328,6 +345,7 @@ router.post('/verify-payment', async (req: Request, res: Response) => {
 // ============================================
 // POST /api/ton-racing/join
 // Join a race lobby (requires TON payment verification)
+// 🔒 PROTECTED: One race at a time, no tx reuse, rate limited
 // ============================================
 router.post('/join', async (req: Request, res: Response) => {
   try {
@@ -335,6 +353,33 @@ router.post('/join', async (req: Request, res: Response) => {
 
     if (!telegramId || !entryFeeTon) {
       return res.status(400).json({ error: 'Missing required fields' });
+    }
+
+    const telegramIdStr = String(telegramId);
+
+    // 🔒 RATE LIMITING: Prevent spam join attempts
+    const lastAttempt = lastJoinAttempt.get(telegramIdStr);
+    const now = Date.now();
+    if (lastAttempt && (now - lastAttempt) < JOIN_COOLDOWN_MS) {
+      const waitTime = Math.ceil((JOIN_COOLDOWN_MS - (now - lastAttempt)) / 1000);
+      return res.status(429).json({ 
+        error: `Please wait ${waitTime} seconds before trying again`,
+        cooldown: waitTime 
+      });
+    }
+    lastJoinAttempt.set(telegramIdStr, now);
+
+    // 🔒 CHECK: User can only be in ONE race at a time
+    const existingLobby = isPlayerInAnyLobby(telegramIdStr);
+    if (existingLobby.inLobby) {
+      return res.status(400).json({ 
+        error: 'You can only participate in one race at a time',
+        currentLobby: {
+          tier: existingLobby.lobbyTier,
+          status: existingLobby.lobbyStatus
+        },
+        message: `You're already in the ${existingLobby.lobbyTier} TON race (${existingLobby.lobbyStatus}). Finish that race first!`
+      });
     }
 
     if (!ENTRY_TIERS.includes(entryFeeTon)) {
@@ -352,8 +397,8 @@ router.post('/join', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Lobby is full' });
     }
 
-    // Check if already in lobby
-    if (lobby.players.some(p => p.telegramId === String(telegramId))) {
+    // Check if already in this specific lobby (double-check)
+    if (lobby.players.some(p => p.telegramId === telegramIdStr)) {
       return res.status(400).json({ error: 'Already in this lobby' });
     }
 
@@ -362,10 +407,18 @@ router.post('/join', async (req: Request, res: Response) => {
     const isMainnet = process.env.TON_NETWORK === 'mainnet';
     
     if (txHash && !skipVerification) {
+      // 🔒 CHECK: Transaction hash not already used
+      if (usedTxHashes.has(txHash)) {
+        return res.status(400).json({ 
+          error: 'This transaction has already been used',
+          message: 'Each payment can only be used once. Please make a new payment.'
+        });
+      }
+
       const verification = await tonTransactions.verifyRaceEntry(
         txHash,
         entryFeeTon,
-        String(telegramId)
+        telegramIdStr
       );
       paymentVerified = verification.verified;
       
@@ -375,10 +428,15 @@ router.post('/join', async (req: Request, res: Response) => {
           details: verification.error
         });
       }
+
+      // 🔒 MARK TX AS USED (prevent reuse)
+      usedTxHashes.add(txHash);
+      console.log(`🔒 TX marked as used: ${txHash.slice(0, 16)}...`);
+
     } else if (!isMainnet) {
       // Allow joining without verification on testnet only
       paymentVerified = true;
-      console.log(`⚠️ Testnet mode: skipping payment verification for ${telegramId}`);
+      console.log(`⚠️ Testnet mode: skipping payment verification for ${telegramIdStr}`);
     } else {
       // On mainnet, require transaction hash
       return res.status(400).json({
@@ -389,8 +447,8 @@ router.post('/join', async (req: Request, res: Response) => {
 
     // Add player to lobby
     lobby.players.push({
-      telegramId: String(telegramId),
-      username: username || `Duck${String(telegramId).slice(0, 6)}`,
+      telegramId: telegramIdStr,
+      username: username || `Duck${telegramIdStr.slice(0, 6)}`,
       taps: 0,
       isReady: false,
       joinedAt: Date.now(),
@@ -755,6 +813,7 @@ async function startRace(entryFeeTon: number) {
 
 // ============================================
 // Helper: End the race and distribute prizes
+// 🔒 PROTECTED: Only verified participants can win
 // ============================================
 async function endRace(entryFeeTon: number) {
   const lobby = activeLobbies.get(entryFeeTon);
@@ -763,6 +822,14 @@ async function endRace(entryFeeTon: number) {
   lobby.status = 'finished';
 
   const playerCount = lobby.players.length;
+  
+  // 🔒 VALIDATION: Must have at least 2 players for a valid race
+  if (playerCount < 2) {
+    console.log(`⚠️ Race cancelled - not enough players (${playerCount})`);
+    // TODO: Refund players if race is cancelled
+    return;
+  }
+
   const totalPot = entryFeeTon * playerCount;
   const winnerPrize = totalPot * (WINNER_PERCENTAGE / 100);
   const conservationShare = totalPot * (CONSERVATION_PERCENTAGE / 100);
@@ -770,6 +837,26 @@ async function endRace(entryFeeTon: number) {
 
   // Sort by taps (descending)
   const sorted = [...lobby.players].sort((a, b) => b.taps - a.taps);
+
+  // 🔒 VALIDATION: Winner must have txHash (paid entry) or be on testnet
+  const winner = sorted[0];
+  const isMainnet = process.env.TON_NETWORK === 'mainnet';
+  
+  if (isMainnet && !winner.txHash) {
+    console.error(`🚨 SECURITY: Winner ${winner.telegramId} has no payment txHash! Investigating...`);
+    // Don't pay out - this shouldn't happen on mainnet
+    return;
+  }
+
+  // 🔒 VALIDATION: Verify winner was actually in this lobby's player list
+  const winnerInLobby = lobby.players.find(p => p.telegramId === winner.telegramId);
+  if (!winnerInLobby) {
+    console.error(`🚨 SECURITY: Winner ${winner.telegramId} not found in lobby! Possible tampering.`);
+    return;
+  }
+
+  console.log(`🏆 Race ${lobby.id} finished! Winner: ${winner.username} (${winner.taps} taps)`);
+  console.log(`   Players: ${playerCount}, Pot: ${totalPot} TON, Prize: ${winnerPrize} TON`);
 
   // Record race in database
   try {
