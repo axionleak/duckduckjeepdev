@@ -627,6 +627,17 @@ export async function initDatabase(): Promise<void> {
       END $$;
     `);
 
+    // Add conservation payout tracking columns to ton_races
+    await client.query(`
+      DO $$ 
+      BEGIN 
+        BEGIN ALTER TABLE ton_races ADD COLUMN winner_payout_sent BOOLEAN DEFAULT false; EXCEPTION WHEN duplicate_column THEN NULL; END;
+        BEGIN ALTER TABLE ton_races ADD COLUMN winner_payout_tx VARCHAR(100); EXCEPTION WHEN duplicate_column THEN NULL; END;
+        BEGIN ALTER TABLE ton_races ADD COLUMN conservation_payout_sent BOOLEAN DEFAULT false; EXCEPTION WHEN duplicate_column THEN NULL; END;
+        BEGIN ALTER TABLE ton_races ADD COLUMN conservation_payout_tx VARCHAR(100); EXCEPTION WHEN duplicate_column THEN NULL; END;
+      END $$;
+    `);
+
     console.log('✅ Database tables initialized');
   } catch (error) {
     console.error('❌ Database initialization error:', error);

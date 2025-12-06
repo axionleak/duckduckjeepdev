@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { VERSION, BUILD_NUMBER } from '../version';
 import { TelegramDuck } from './TelegramDuck';
-import { Send, Star, Trophy, Coins, Zap } from 'lucide-react';
+import { Send, Star, Trophy, Coins, Zap, ExternalLink, Shield } from 'lucide-react';
 
 const BOT_USERNAME = 'duck_duck_jeep_bot';
 const API_URL = import.meta.env.VITE_API_URL || 'https://duckduckjeep-api-8e2278289f0b.herokuapp.com';
@@ -18,12 +18,25 @@ interface DuckBankData {
   amountRemaining: number;
 }
 
+interface ConservationWallet {
+  address: string;
+  balanceTon: number;
+  balanceUsd: number;
+  transactionCount: number;
+  explorerUrl: string;
+  tonviewerUrl: string;
+  network: string;
+  progressPercent: number;
+}
+
 export function LandingPage() {
   const [duckBank, setDuckBank] = useState<DuckBankData | null>(null);
+  const [conservationWallet, setConservationWallet] = useState<ConservationWallet | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     fetchDuckBank();
+    fetchConservationWallet();
   }, []);
 
   const fetchDuckBank = async () => {
@@ -44,6 +57,18 @@ export function LandingPage() {
       console.error('Failed to fetch duck bank:', error);
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const fetchConservationWallet = async () => {
+    try {
+      const response = await fetch(`${API_URL}/api/payments/conservation-wallet`);
+      const data = await response.json();
+      if (data.success && data.wallet) {
+        setConservationWallet(data.wallet);
+      }
+    } catch (error) {
+      console.error('Failed to fetch conservation wallet:', error);
     }
   };
 
@@ -194,10 +219,59 @@ export function LandingPage() {
               <p className="text-yellow-300/60 text-xs">Duck Savers</p>
             </div>
             <div className="bg-black/20 rounded-xl p-3 text-center">
-              <p className="text-2xl font-bold text-green-400">10%</p>
-              <p className="text-green-300/60 text-xs">Of Every Purchase</p>
+              <p className="text-2xl font-bold text-green-400">20%</p>
+              <p className="text-green-300/60 text-xs">Of Every Race</p>
             </div>
           </div>
+
+          {/* 🔒 BLOCKCHAIN TRANSPARENCY SECTION */}
+          {conservationWallet && (
+            <div className="mt-4 p-3 bg-green-900/30 border border-green-500/30 rounded-xl">
+              <div className="flex items-center justify-center gap-2 mb-2">
+                <Shield className="w-4 h-4 text-green-400" />
+                <p className="text-green-400 font-bold text-sm">BLOCKCHAIN VERIFIED</p>
+              </div>
+              
+              <div className="bg-black/30 rounded-lg p-2 mb-2">
+                <p className="text-green-300/70 text-xs text-center mb-1">Conservation Wallet Balance</p>
+                <p className="text-2xl font-bold text-green-400 text-center">
+                  {conservationWallet.balanceTon.toFixed(4)} TON
+                </p>
+                <p className="text-green-300/60 text-xs text-center">
+                  ≈ ${conservationWallet.balanceUsd.toFixed(2)} USD
+                </p>
+              </div>
+              
+              <p className="text-green-300/60 text-xs text-center mb-2 break-all font-mono">
+                {conservationWallet.address}
+              </p>
+              
+              <div className="flex justify-center gap-2">
+                <a 
+                  href={conservationWallet.explorerUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300 bg-blue-900/30 px-2 py-1 rounded"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  TONScan
+                </a>
+                <a 
+                  href={conservationWallet.tonviewerUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300 bg-blue-900/30 px-2 py-1 rounded"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  TonViewer
+                </a>
+              </div>
+              
+              <p className="text-green-300/50 text-[10px] text-center mt-2 italic">
+                🔐 Verify this balance yourself on the blockchain - we're 100% transparent!
+              </p>
+            </div>
+          )}
 
           {/* Call to action */}
           <p className="text-center text-yellow-200/70 text-xs mt-4">

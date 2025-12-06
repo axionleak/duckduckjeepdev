@@ -838,6 +838,30 @@ async function endRace(entryFeeTon: number) {
       console.log(`Winner ${winner.username} has no wallet connected - prize held in escrow`);
     }
 
+    // 🦆 SEND CONSERVATION SHARE TO SEPARATE WALLET - FULL TRANSPARENCY
+    const conservationWallet = process.env.CONSERVATION_WALLET_ADDRESS;
+    if (conservationWallet && conservationShare > 0.01) {
+      console.log(`🌿 Sending ${conservationShare} TON to Conservation Wallet: ${conservationWallet}`);
+      
+      const conservationResult = await tonWallet.sendTon(
+        conservationWallet, 
+        conservationShare, 
+        `🦆 Duck Conservation Fund - Race #${lobby.id}`
+      );
+      
+      if (conservationResult.success) {
+        console.log(`✅ Conservation transfer successful: ${conservationShare} TON`);
+        
+        await query(`
+          UPDATE ton_races SET conservation_payout_sent = true, conservation_payout_tx = $1 WHERE id = $2
+        `, [conservationResult.txHash || 'sent', lobby.id]);
+      } else {
+        console.error(`❌ Conservation transfer failed: ${conservationResult.error}`);
+      }
+    } else if (!conservationWallet) {
+      console.warn('⚠️ CONSERVATION_WALLET_ADDRESS not set - conservation share not transferred');
+    }
+
   } catch (error) {
     console.error('Error ending race:', error);
   }

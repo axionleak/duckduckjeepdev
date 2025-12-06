@@ -629,4 +629,95 @@ router.get('/my-conservation-contribution/:telegramId', async (req: Request, res
   }
 });
 
+// ============================================
+// GET /api/payments/conservation-wallet
+// 🦆🌿 FULLY TRANSPARENT CONSERVATION WALLET
+// Shows REAL blockchain balance - NOT a database number!
+// Verify on: https://tonscan.org/address/{address}
+// ============================================
+router.get('/conservation-wallet', async (req: Request, res: Response) => {
+  try {
+    const conservationAddress = process.env.CONSERVATION_WALLET_ADDRESS;
+    
+    if (!conservationAddress) {
+      return res.status(500).json({ 
+        error: 'Conservation wallet not configured',
+        message: 'CONSERVATION_WALLET_ADDRESS environment variable not set'
+      });
+    }
+
+    // Fetch REAL balance from TON blockchain
+    const IS_MAINNET = process.env.TON_NETWORK === 'mainnet';
+    const API_BASE = IS_MAINNET 
+      ? 'https://toncenter.com/api/v2'
+      : 'https://testnet.toncenter.com/api/v2';
+    
+    let balanceTon = 0;
+    let balanceNano = '0';
+    let txCount = 0;
+    
+    try {
+      // Fetch balance
+      const balanceResponse = await fetch(`${API_BASE}/getAddressBalance?address=${conservationAddress}`);
+      const balanceData = await balanceResponse.json() as { ok?: boolean; result?: string };
+      
+      if (balanceData.ok && balanceData.result) {
+        balanceNano = balanceData.result;
+        balanceTon = parseInt(balanceNano) / 1000000000; // Convert nanoton to TON
+      }
+      
+      // Fetch transaction count (how many deposits)
+      const txResponse = await fetch(`${API_BASE}/getTransactions?address=${conservationAddress}&limit=100`);
+      const txData = await txResponse.json() as { ok?: boolean; result?: any[] };
+      
+      if (txData.ok && Array.isArray(txData.result)) {
+        txCount = txData.result.length;
+      }
+    } catch (fetchError) {
+      console.error('Error fetching from TON API:', fetchError);
+    }
+
+    // Current TON price (approximate, could fetch from API)
+    const TON_USD_PRICE = 6.0; // Update this or fetch dynamically
+    const balanceUsd = balanceTon * TON_USD_PRICE;
+
+    res.json({
+      success: true,
+      wallet: {
+        // 🔒 THE WALLET ADDRESS - VERIFY ON BLOCKCHAIN!
+        address: conservationAddress,
+        
+        // 💰 REAL blockchain balance
+        balanceTon: parseFloat(balanceTon.toFixed(4)),
+        balanceNano: balanceNano,
+        balanceUsd: parseFloat(balanceUsd.toFixed(2)),
+        
+        // 📊 Stats
+        transactionCount: txCount,
+        network: IS_MAINNET ? 'mainnet' : 'testnet',
+        
+        // 🔗 Verification links
+        explorerUrl: IS_MAINNET 
+          ? `https://tonscan.org/address/${conservationAddress}`
+          : `https://testnet.tonscan.org/address/${conservationAddress}`,
+        tonviewerUrl: IS_MAINNET
+          ? `https://tonviewer.com/${conservationAddress}`
+          : `https://testnet.tonviewer.com/${conservationAddress}`,
+        
+        // 🦆 Mission
+        mission: '100% of funds in this wallet go to purchasing protected duck habitats',
+        transparency: 'This balance is fetched directly from the TON blockchain - verify it yourself!',
+        
+        // 💎 Goals
+        goalAmount: 1000000, // $1M first land purchase
+        progressPercent: parseFloat(((balanceUsd / 1000000) * 100).toFixed(4)),
+        lastUpdated: Date.now(),
+      }
+    });
+  } catch (error) {
+    console.error('Error fetching conservation wallet:', error);
+    res.status(500).json({ error: 'Failed to fetch conservation wallet' });
+  }
+});
+
 export default router;
