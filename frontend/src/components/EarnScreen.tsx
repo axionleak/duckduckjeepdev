@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useGameStore } from '../store/gameStore';
 import { tasksApi } from '../api/client';
-import { Loader2, CheckCircle, Clock, ExternalLink, Heart } from 'lucide-react';
+import { Loader2, CheckCircle, Clock, ExternalLink, Heart, Users } from 'lucide-react';
 
 interface Task {
   id: string;
@@ -32,17 +32,28 @@ interface TaskGroups {
 function TaskItem({ 
   task, 
   onClaim, 
-  claiming 
+  claiming,
+  onNavigateToFriends
 }: { 
   task: Task; 
   onClaim: (task: Task) => void;
   claiming: string | null;
+  onNavigateToFriends?: () => void;
 }) {
   const isClaiming = claiming === task.id;
   const progressPercent = task.target > 0 ? Math.min((task.progress / task.target) * 100, 100) : 0;
+  
+  // Check if this is a referral task
+  const isReferralTask = task.type === 'referral' || task.id.includes('invite');
 
   const handleAction = () => {
     if (task.completed) return;
+    
+    // For referral tasks, navigate to Friends screen
+    if (isReferralTask && !task.canClaim && onNavigateToFriends) {
+      onNavigateToFriends();
+      return;
+    }
     
     if (task.url && !task.canClaim) {
       window.open(task.url, '_blank');
@@ -99,7 +110,7 @@ function TaskItem({
                 ? 'bg-gray-600 text-gray-400'
                 : task.canClaim
                   ? 'bg-yellow-400 text-black'
-                  : task.url
+                  : (task.url || isReferralTask)
                     ? 'bg-blue-500 text-white'
                     : 'bg-gray-600 text-gray-300'
             }`}
@@ -110,6 +121,8 @@ function TaskItem({
             <Loader2 className="w-4 h-4 animate-spin" />
           ) : task.canClaim ? (
             'Claim'
+          ) : isReferralTask ? (
+            <>Go <Users className="w-3 h-3" /></>
           ) : task.url ? (
             <>Go <ExternalLink className="w-3 h-3" /></>
           ) : (
@@ -233,7 +246,7 @@ export function EarnScreen({ onNavigate }: { onNavigate?: (tab: string) => void 
           {activeTab === 'daily' && tasks?.daily && (
             <motion.div key="daily" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} className="space-y-3">
               {tasks.daily.length > 0 ? tasks.daily.map((task) => (
-                <TaskItem key={task.id} task={task} onClaim={handleClaim} claiming={claiming} />
+                <TaskItem key={task.id} task={task} onClaim={handleClaim} claiming={claiming} onNavigateToFriends={() => onNavigate?.('friends')} />
               )) : <p className="text-center text-gray-500 py-8">No daily tasks available</p>}
             </motion.div>
           )}
@@ -243,13 +256,13 @@ export function EarnScreen({ onNavigate }: { onNavigate?: (tab: string) => void 
               {tasks.social.length > 0 && (
                 <>
                   <h3 className="text-white font-bold text-sm px-1">Social Tasks</h3>
-                  {tasks.social.map((task) => <TaskItem key={task.id} task={task} onClaim={handleClaim} claiming={claiming} />)}
+                  {tasks.social.map((task) => <TaskItem key={task.id} task={task} onClaim={handleClaim} claiming={claiming} onNavigateToFriends={() => onNavigate?.('friends')} />)}
                 </>
               )}
               {tasks.referral.length > 0 && (
                 <>
                   <h3 className="text-white font-bold text-sm px-1 mt-4">Referral Tasks</h3>
-                  {tasks.referral.map((task) => <TaskItem key={task.id} task={task} onClaim={handleClaim} claiming={claiming} />)}
+                  {tasks.referral.map((task) => <TaskItem key={task.id} task={task} onClaim={handleClaim} claiming={claiming} onNavigateToFriends={() => onNavigate?.('friends')} />)}
                 </>
               )}
               {tasks.social.length === 0 && tasks.referral.length === 0 && (
@@ -261,7 +274,7 @@ export function EarnScreen({ onNavigate }: { onNavigate?: (tab: string) => void 
           {activeTab === 'achievements' && tasks?.achievement && (
             <motion.div key="achievements" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} className="space-y-3">
               {tasks.achievement.length > 0 ? tasks.achievement.map((task) => (
-                <TaskItem key={task.id} task={task} onClaim={handleClaim} claiming={claiming} />
+                <TaskItem key={task.id} task={task} onClaim={handleClaim} claiming={claiming} onNavigateToFriends={() => onNavigate?.('friends')} />
               )) : <p className="text-center text-gray-500 py-8">No achievements available</p>}
             </motion.div>
           )}
