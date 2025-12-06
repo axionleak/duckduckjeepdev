@@ -26,6 +26,7 @@ import tonRacingRoutes from './routes/tonRacing.js';
 import tonAdsRoutes from './routes/tonAds.js';
 import { bot, botWebhook, startPolling } from './bot/index.js';
 import { initDatabase } from './db/index.js';
+import jackpotWallet from './services/jackpotWallet.js';
 
 dotenv.config();
 
@@ -108,13 +109,21 @@ app.use((err: Error, req: express.Request, res: express.Response, next: express.
 });
 
 // Start server
-app.listen(PORT, () => {
+app.listen(PORT, async () => {
   console.log(`🦆 Duck Duck Jeep API running on port ${PORT}`);
   console.log(`📍 Environment: ${process.env.NODE_ENV || 'development'}`);
   
   // Start bot polling in development (use webhook in production)
   if (process.env.NODE_ENV !== 'production' && bot) {
     startPolling().catch(console.error);
+  }
+
+  // 🔒 Start background payout processor (retries failed payouts)
+  try {
+    await jackpotWallet.initialize();
+    jackpotWallet.startBackgroundProcessor();
+  } catch (e) {
+    console.error('Failed to start jackpot wallet processor:', e);
   }
 });
 

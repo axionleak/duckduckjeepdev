@@ -961,7 +961,8 @@ async function endRace(entryFeeTon: number) {
           conservationWallet,
           businessWallet,
           totalPot,
-          lobby.id
+          lobby.id,
+          winner.telegramId
         );
 
         if (distribution.success) {
