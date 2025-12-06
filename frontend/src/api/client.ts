@@ -7,17 +7,34 @@ interface ApiResponse<T> {
   error?: string;
 }
 
+// Get Telegram initData for authentication
+function getTelegramInitData(): string | null {
+  try {
+    return window.Telegram?.WebApp?.initData || null;
+  } catch {
+    return null;
+  }
+}
+
 async function apiCall<T>(
   endpoint: string,
   options: RequestInit = {}
 ): Promise<ApiResponse<T>> {
   try {
+    // Include Telegram auth data in headers
+    const initData = getTelegramInitData();
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...(options.headers as Record<string, string> || {}),
+    };
+    
+    if (initData) {
+      headers['X-Telegram-Init-Data'] = initData;
+    }
+
     const response = await fetch(`${API_BASE}${endpoint}`, {
       ...options,
-      headers: {
-        'Content-Type': 'application/json',
-        ...options.headers,
-      },
+      headers,
     });
 
     const data = await response.json();

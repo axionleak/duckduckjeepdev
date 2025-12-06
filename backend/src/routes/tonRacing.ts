@@ -8,6 +8,7 @@ import { query } from '../db/index.js';
 import tonWallet from '../services/tonWallet.js';
 import tonTransactions from '../services/tonTransactions.js';
 import jackpotWallet from '../services/jackpotWallet.js';
+import { requireTelegramAuth, getTelegramId, AuthenticatedRequest } from '../middleware/telegramAuth.js';
 
 const router = Router();
 
@@ -385,17 +386,17 @@ router.post('/verify-payment', async (req: Request, res: Response) => {
 // ============================================
 // POST /api/ton-racing/join
 // Join a race lobby (requires TON payment verification)
-// 🔒 PROTECTED: One race at a time, no tx reuse, rate limited
+// 🔒 PROTECTED: Telegram auth, one race at a time, no tx reuse, rate limited
 // ============================================
-router.post('/join', async (req: Request, res: Response) => {
+router.post('/join', requireTelegramAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { telegramId, username, entryFeeTon, txHash, skipVerification } = req.body;
+    // Use authenticated telegramId if available, fall back to body
+    const telegramIdStr = getTelegramId(req);
+    const { username, entryFeeTon, txHash, skipVerification } = req.body;
 
-    if (!telegramId || !entryFeeTon) {
+    if (!telegramIdStr || !entryFeeTon) {
       return res.status(400).json({ error: 'Missing required fields' });
     }
-
-    const telegramIdStr = String(telegramId);
 
     // 🔒 RATE LIMITING: Prevent spam join attempts
     const lastAttempt = lastJoinAttempt.get(telegramIdStr);
@@ -502,7 +503,7 @@ router.post('/join', async (req: Request, res: Response) => {
         INSERT INTO ton_race_entries (race_id, telegram_id, username, joined_at)
         VALUES ($1, $2, $3, $4)
         ON CONFLICT DO NOTHING
-      `, [1, telegramId, username || `Duck${String(telegramId).slice(0, 6)}`, Date.now()]);
+      `, [1, telegramIdStr, username || `Duck${telegramIdStr.slice(0, 6)}`, Date.now()]);
     } catch (dbError) {
       // Non-critical, log but continue
       console.log('DB log entry failed (non-critical):', dbError);
@@ -612,12 +613,15 @@ router.get('/status/:lobbyId', async (req: Request, res: Response) => {
 // ============================================
 // POST /api/ton-racing/ready
 // Mark yourself as ready to race
+// 🔒 PROTECTED: Telegram auth required
 // ============================================
-router.post('/ready', async (req: Request, res: Response) => {
+router.post('/ready', requireTelegramAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { telegramId, lobbyId, entryFeeTon } = req.body;
+    // Use authenticated telegramId
+    const telegramIdStr = getTelegramId(req);
+    const { lobbyId, entryFeeTon } = req.body;
 
-    if (!telegramId) {
+    if (!telegramIdStr) {
       return res.status(400).json({ error: 'Missing telegramId' });
     }
 
@@ -639,7 +643,7 @@ router.post('/ready', async (req: Request, res: Response) => {
       return res.status(404).json({ error: 'Lobby not found' });
     }
 
-    const player = lobby.players.find(p => p.telegramId === String(telegramId));
+    const player = lobby.players.find(p => p.telegramId === telegramIdStr);
     if (!player) {
       return res.status(400).json({ error: 'Not in this lobby' });
     }
@@ -684,12 +688,15 @@ router.post('/ready', async (req: Request, res: Response) => {
 // ============================================
 // POST /api/ton-racing/tap
 // Register taps during an active race
+// 🔒 PROTECTED: Telegram auth required
 // ============================================
-router.post('/tap', async (req: Request, res: Response) => {
+router.post('/tap', requireTelegramAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { telegramId, lobbyId, entryFeeTon, taps = 1 } = req.body;
+    // Use authenticated telegramId
+    const telegramIdStr = getTelegramId(req);
+    const { lobbyId, entryFeeTon, taps = 1 } = req.body;
 
-    if (!telegramId) {
+    if (!telegramIdStr) {
       return res.status(400).json({ error: 'Missing telegramId' });
     }
 
@@ -715,12 +722,11 @@ router.post('/tap', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Race not in progress' });
     }
 
-    const player = lobby.players.find(p => p.telegramId === String(telegramId));
+    const player = lobby.players.find(p => p.telegramId === telegramIdStr);
     if (!player) {
       return res.status(400).json({ error: 'Not in this race' });
     }
 
-    const telegramIdStr = String(telegramId);
     const now = Date.now();
 
     // 🔒 ANTI-CHEAT 1: Request rate limiting (50ms minimum between requests)

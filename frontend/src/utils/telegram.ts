@@ -228,6 +228,7 @@ declare global {
         showAlert: (message: string, callback: () => void) => void;
         showConfirm: (message: string, callback: (confirmed: boolean) => void) => void;
         openInvoice: (url: string, callback?: (status: string) => void) => void;
+        initData?: string; // Raw initData string for auth
         initDataUnsafe?: {
           user?: {
             id: number;
@@ -239,6 +240,8 @@ declare global {
             photo_url?: string;
           };
           start_param?: string;
+          auth_date?: number;
+          hash?: string;
         };
         HapticFeedback?: {
           impactOccurred: (style: string) => void;
