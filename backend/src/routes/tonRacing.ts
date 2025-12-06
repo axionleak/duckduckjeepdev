@@ -68,6 +68,14 @@ const usedTxHashesCache: Set<string> = new Set();
 const lastJoinAttempt: Map<string, number> = new Map();
 const JOIN_COOLDOWN_MS = 5000; // 5 seconds between join attempts
 
+// 🔒 TAP ANTI-CHEAT: Rate limiting and max caps
+const lastTapTime: Map<string, number> = new Map();
+const tapCountThisSecond: Map<string, { count: number; timestamp: number }> = new Map();
+const TAP_COOLDOWN_MS = 50; // Min 50ms between tap requests (20 req/sec max)
+const MAX_TAPS_PER_SECOND = 15; // Humanly possible: ~10-12 taps/sec, allow 15 for latency
+const MAX_TAPS_PER_RACE = 500; // 30 sec race × ~15 taps/sec = 450, cap at 500
+const MAX_TAPS_PER_REQUEST = 10; // Reduced from 20 to 10
+
 // 🔒 HELPER: Check if txHash has been used (checks DB if not in cache)
 async function isTxHashUsed(txHash: string): Promise<boolean> {
   if (usedTxHashesCache.has(txHash)) return true;
@@ -712,8 +720,45 @@ router.post('/tap', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Not in this race' });
     }
 
-    // Add taps (with some anti-cheat: max 20 taps per request)
-    player.taps += Math.min(taps, 20);
+    const telegramIdStr = String(telegramId);
+    const now = Date.now();
+
+    // 🔒 ANTI-CHEAT 1: Request rate limiting (50ms minimum between requests)
+    const lastTap = lastTapTime.get(telegramIdStr);
+    if (lastTap && (now - lastTap) < TAP_COOLDOWN_MS) {
+      return res.status(429).json({ 
+        error: 'Too fast! Slow down.',
+        taps: player.taps 
+      });
+    }
+    lastTapTime.set(telegramIdStr, now);
+
+    // 🔒 ANTI-CHEAT 2: Max taps per second tracking
+    const tapData = tapCountThisSecond.get(telegramIdStr);
+    const currentSecond = Math.floor(now / 1000);
+    if (tapData && Math.floor(tapData.timestamp / 1000) === currentSecond) {
+      if (tapData.count >= MAX_TAPS_PER_SECOND) {
+        return res.status(429).json({ 
+          error: 'Maximum taps per second reached',
+          taps: player.taps 
+        });
+      }
+      tapData.count += Math.min(taps, MAX_TAPS_PER_REQUEST);
+    } else {
+      tapCountThisSecond.set(telegramIdStr, { count: Math.min(taps, MAX_TAPS_PER_REQUEST), timestamp: now });
+    }
+
+    // 🔒 ANTI-CHEAT 3: Max total taps per race
+    if (player.taps >= MAX_TAPS_PER_RACE) {
+      return res.status(400).json({ 
+        error: 'Maximum taps reached for this race',
+        taps: player.taps 
+      });
+    }
+
+    // Add taps (capped per request AND total)
+    const tapsToAdd = Math.min(taps, MAX_TAPS_PER_REQUEST, MAX_TAPS_PER_RACE - player.taps);
+    player.taps += tapsToAdd;
 
     // Get current position
     const sorted = [...lobby.players].sort((a, b) => b.taps - a.taps);
@@ -852,6 +897,12 @@ async function endRace(entryFeeTon: number) {
   if (!lobby || lobby.status !== 'racing') return;
 
   lobby.status = 'finished';
+
+  // 🧹 CLEANUP: Clear tap rate limiting data for all players in this race
+  for (const player of lobby.players) {
+    lastTapTime.delete(player.telegramId);
+    tapCountThisSecond.delete(player.telegramId);
+  }
 
   const playerCount = lobby.players.length;
   
