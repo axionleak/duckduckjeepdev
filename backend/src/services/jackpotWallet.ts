@@ -415,27 +415,32 @@ class JackpotWalletService {
     console.log(`🔄 Payout #${payoutId} queued for background retry`);
   }
 
-  // Background processor: Only process ADMIN-APPROVED payouts (no auto-retry for safety)
-  // Failed payouts require manual admin approval before retrying
-  async processApprovedPayouts(): Promise<{ processed: number; succeeded: number; failed: number }> {
+  // Background processor: FULLY AUTOMATED retry for failed/pending payouts
+  // SAFETY: tx_hash IS NULL check ensures we NEVER resend completed payouts
+  // If tx_hash exists, the payout was already sent to blockchain - DO NOT RESEND
+  async processFailedPayouts(): Promise<{ processed: number; succeeded: number; failed: number }> {
     let processed = 0, succeeded = 0, failed = 0;
 
     try {
-      // ONLY process payouts that have been manually approved by admin
-      // Status 'approved_for_retry' is set by admin after reviewing
-      const approvedPayouts = await query(
+      // AUTO-RETRY: Process failed/pending payouts that have NO tx_hash
+      // The tx_hash IS NULL check is the bulletproof safety mechanism:
+      // - If tx_hash EXISTS → payout was sent, DO NOT resend (would be double payment)
+      // - If tx_hash IS NULL → payout never completed, safe to retry
+      const payoutsToRetry = await query(
         `SELECT p.*, pl.ton_wallet_address as winner_wallet
          FROM ton_race_payouts p
          LEFT JOIN players pl ON p.telegram_id = pl.telegram_id
-         WHERE p.status = 'approved_for_retry'
+         WHERE p.status IN ('failed', 'pending')
+           AND p.tx_hash IS NULL
+           AND p.created_at > $1
          ORDER BY p.created_at ASC
          LIMIT 10`,
-        []
+        [Date.now() - 7 * 24 * 60 * 60 * 1000] // Only retry payouts from last 7 days
       );
 
-      for (const payout of approvedPayouts.rows) {
+      for (const payout of payoutsToRetry.rows) {
         processed++;
-        console.log(`🔄 Processing admin-approved payout #${payout.id}: ${payout.amount_ton} TON (${payout.payout_type})`);
+        console.log(`🔄 Auto-retrying payout #${payout.id}: ${payout.amount_ton} TON (${payout.payout_type})`);
 
         // Determine the address based on payout type
         let toAddress = '';
@@ -454,8 +459,16 @@ class JackpotWalletService {
           continue;
         }
 
-        // Mark as processing before attempting
-        await this.updatePayoutStatus(payout.id, 'processing');
+        // ATOMIC LOCK: Mark as processing with tx_hash IS NULL check
+        // This prevents race conditions if two processors run simultaneously
+        const lockResult = await query(
+          `UPDATE ton_race_payouts SET status = 'processing' WHERE id = $1 AND tx_hash IS NULL RETURNING id`,
+          [payout.id]
+        );
+        if (lockResult.rows.length === 0) {
+          console.log(`⚠️ Payout #${payout.id} already has tx_hash or was claimed by another processor, skipping`);
+          continue;
+        }
 
         const result = await this.sendTon(
           toAddress,
@@ -466,12 +479,12 @@ class JackpotWalletService {
         if (result.success) {
           await this.updatePayoutStatus(payout.id, 'completed', result.txHash);
           succeeded++;
-          console.log(`✅ Payout successful for #${payout.id}`);
+          console.log(`✅ Auto-retry payout successful for #${payout.id}, tx: ${result.txHash}`);
         } else {
-          // Mark as failed - requires admin review again
+          // Mark as failed - will be auto-retried on next processor run
           await this.updatePayoutStatus(payout.id, 'failed', undefined, result.error);
           failed++;
-          console.log(`❌ Payout failed for #${payout.id}: ${result.error}`);
+          console.log(`❌ Auto-retry payout failed for #${payout.id}: ${result.error} (will retry automatically)`);
         }
       }
     } catch (e) {
@@ -516,13 +529,13 @@ class JackpotWalletService {
   }
 
   // Start background payout processor (runs every 60 seconds)
-  // Only processes ADMIN-APPROVED payouts - no auto-retry for safety
+  // FULLY AUTOMATED - retries failed/pending payouts with tx_hash IS NULL safety check
   startBackgroundProcessor(): void {
-    console.log('🔄 Starting background payout processor (every 60s) - ADMIN APPROVAL REQUIRED for retries');
+    console.log('🔄 Starting AUTOMATED background payout processor (every 60s) - tx_hash NULL safety enabled');
     
     setInterval(async () => {
       try {
-        const result = await this.processApprovedPayouts();
+        const result = await this.processFailedPayouts();
         if (result.processed > 0) {
           console.log(`🔄 Background processor: ${result.processed} processed, ${result.succeeded} succeeded, ${result.failed} failed`);
         }
