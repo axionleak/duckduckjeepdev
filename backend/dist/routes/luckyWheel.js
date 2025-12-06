@@ -1,9 +1,8 @@
 "use strict";
 // Duck Duck Jeep - Ducky Lottery Routes
 // Minimum 50 players, no maximum - Ready + Countdown system
-// From the 70% we receive (after Telegram's 30%):
-// - 40% to business (you)
-// - 30% to winner
+// 50/30/20 split: Winner / Conservation / Business
+// Note: Telegram takes 30% of Stars, so we only receive 70%
 var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
     if (k2 === undefined) k2 = k;
     var desc = Object.getOwnPropertyDescriptor(m, k);
@@ -48,11 +47,12 @@ const READY_THRESHOLD = 80; // 80% of players must be ready to start countdown
 const COUNTDOWN_SECONDS = 60; // 60 second countdown before spin
 const MIN_READY_PLAYERS = 40; // Or at least 40 ready players
 const SPIN_COST_STARS = 10; // 10 Telegram Stars per entry
-// From our 70% (after Telegram takes 30%):
-// You get 40% → ~57% of what we receive (40/70)
-// Winner gets 30% → ~43% of what we receive (30/70)
-const WINNER_PERCENTAGE = 43; // Winner gets 43% of pool (≈30% of original)
-const HOUSE_PERCENTAGE = 57; // 57% goes to you (≈40% of original)
+// 50/30/20 Prize Split (same as TON Racing)
+// After Telegram's 30% cut, we have 70% of original
+// From that 70%: Winner 50%, Conservation 30%, Business 20%
+const WINNER_PERCENTAGE = 50;
+const CONSERVATION_PERCENTAGE = 30;
+const BUSINESS_PERCENTAGE = 20;
 // ============================================
 // GET /api/lucky-wheel/status/:telegramId
 // Get current lottery round status
@@ -224,7 +224,7 @@ router.post('/create-invoice', async (req, res) => {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 title: `🦆 Ducky Lottery - ${entries} ${entries === 1 ? 'Entry' : 'Entries'}`,
-                description: `Enter the Ducky Lottery for a chance to win big! 30% goes to the winner, 30% to conservation.`,
+                description: `Enter the Ducky Lottery! Winner takes 50%, 30% to conservation, 20% to operations.`,
                 payload: invoicePayload,
                 currency: 'XTR', // Telegram Stars
                 prices: [
@@ -476,10 +476,11 @@ async function triggerDraw(roundId) {
     // Random selection
     const winnerIndex = Math.floor(Math.random() * weightedPool.length);
     const winnerId = weightedPool[winnerIndex];
-    // Calculate winnings
+    // Calculate winnings (50/30/20 split)
     const poolAmount = parseInt(round.pool_amount);
     const winnerAmount = Math.floor(poolAmount * (WINNER_PERCENTAGE / 100));
-    const houseAmount = poolAmount - winnerAmount;
+    const conservationAmount = Math.floor(poolAmount * (CONSERVATION_PERCENTAGE / 100));
+    const businessAmount = poolAmount - winnerAmount - conservationAmount;
     // Update round as completed
     await (0, index_js_1.query)(`
     UPDATE lottery_rounds
@@ -490,7 +491,7 @@ async function triggerDraw(roundId) {
       house_amount = $3,
       completed_at = $4
     WHERE id = $5
-  `, [winnerId, winnerAmount, houseAmount, Date.now(), roundId]);
+  `, [winnerId, winnerAmount, businessAmount + conservationAmount, Date.now(), roundId]);
     // Add winnings to winner's balance
     await (0, index_js_1.query)(`
     UPDATE players
@@ -499,11 +500,18 @@ async function triggerDraw(roundId) {
       total_earned = total_earned + $1
     WHERE telegram_id = $2
   `, [winnerAmount, winnerId]);
-    // House portion goes to business revenue
+    // Conservation portion goes to conservation fund
+    await (0, index_js_1.query)(`
+    UPDATE conservation_fund 
+    SET total_usd = total_usd + $1, last_updated = $2
+    WHERE id = 1
+  `, [conservationAmount * 0.01, Date.now()]); // Convert to USD estimate
+    // Business portion goes to business revenue
     await (0, index_js_1.query)(`
     INSERT INTO payout_pool (source, amount, created_at)
     VALUES ('lottery', $1, $2)
-  `, [houseAmount, Date.now()]);
+  `, [businessAmount, Date.now()]);
+    console.log(`🎰 Lottery prize split: Winner ${winnerAmount} (50%), Conservation ${conservationAmount} (30%), Business ${businessAmount} (20%)`);
     // Get winner info including wallet address
     const winnerResult = await (0, index_js_1.query)(`
     SELECT username, ton_wallet_address FROM players WHERE telegram_id = $1
@@ -573,7 +581,8 @@ async function triggerDraw(roundId) {
             id: roundId,
             poolAmount,
             winnerAmount,
-            houseAmount,
+            conservationAmount,
+            businessAmount,
             totalEntries: parseInt(round.total_entries),
         },
     };

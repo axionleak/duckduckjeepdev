@@ -1,5 +1,6 @@
 // Duck Duck Jeep - Ducky Lottery Screen
-// Minimum 50 players to start, no maximum - random winner gets 70% of pool
+// Minimum 50 players to start, no maximum
+// 50/30/20 split: Winner / Conservation / Business
 
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -326,7 +327,7 @@ export function LuckyWheelScreen() {
       <div className="text-center p-6 text-white">
         <div className="text-5xl mb-2">🎰</div>
         <h1 className="text-3xl font-bold">🦆 Ducky Lottery</h1>
-        <p className="text-purple-200">Min 50 players, no limit — 1 winner takes 70%!</p>
+        <p className="text-purple-200">Min 50 players • Winner 50% | Conservation 30%</p>
       </div>
 
       {/* Current Round Card */}
@@ -342,7 +343,7 @@ export function LuckyWheelScreen() {
             {round?.poolAmount?.toLocaleString() || 0} <span className="text-yellow-400">QUACK</span>
           </p>
           <p className="text-green-400 text-sm mt-1">
-            Winner gets: {round?.potentialWinnings?.toLocaleString() || 0} QUACK (70%)
+            Winner gets: {round?.potentialWinnings?.toLocaleString() || 0} QUACK (50%)
           </p>
         </div>
 
@@ -640,7 +641,7 @@ export function LuckyWheelScreen() {
           <p>🎟️ Buy entries with Telegram Stars (10⭐ each)</p>
           <p>👥 Wait for 50 total entries from all players</p>
           <p>🎲 Random winner selected automatically</p>
-          <p>💰 Winner gets 70% of the prize pool</p>
+          <p>💰 Winner 50% | Conservation 30% | Operations 20%</p>
           <p>📈 More entries = higher chance to win!</p>
         </div>
       </motion.div>
