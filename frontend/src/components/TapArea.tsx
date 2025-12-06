@@ -200,17 +200,28 @@ export function TapArea({ onShowTerms }: TapAreaProps) {
 
       {/* Tap instruction */}
       <motion.p 
-        className="absolute bottom-24 text-white/60 text-sm text-center px-4"
+        className="absolute bottom-28 text-white/60 text-sm text-center px-4"
         animate={{ opacity: [0.4, 0.8, 0.4] }}
         transition={{ duration: 2, repeat: Infinity }}
       >
         Tap the duck to earn $QUACK!
       </motion.p>
 
-      {/* Terms of Use Agreement */}
-      <div className="absolute bottom-8 left-0 right-0 text-center px-4">
+      {/* Terms of Use & Privacy Agreement */}
+      <div className="absolute bottom-8 left-0 right-0 text-center px-4 space-y-1">
         <p className="text-white/40 text-xs">
-          By tapping "the duck in the jeep" I agree with ZiaTechs LLC{' '}
+          By tapping you agree to{' '}
+          <a 
+            href="https://telegram.org/privacy"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-blue-400/70 underline hover:text-blue-400"
+          >
+            Telegram's Privacy Policy
+          </a>
+        </p>
+        <p className="text-white/40 text-xs">
+          and ZiaTechs LLC{' '}
           <button 
             onClick={(e) => {
               e.stopPropagation();

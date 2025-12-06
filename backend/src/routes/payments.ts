@@ -21,11 +21,13 @@ interface ShopItem {
   name: string;
   description: string;
   starsPrice: number;
-  type: 'coins' | 'boost' | 'premium' | 'cosmetic';
+  type: 'coins' | 'boost' | 'premium' | 'cosmetic' | 'merchandise';
   value: number; // coins amount, boost multiplier, or days of premium
   icon: string;
   popular?: boolean;
   bestValue?: boolean;
+  edition?: string; // e.g., "Founders Edition"
+  limitedQty?: number; // e.g., first 1000
 }
 
 const SHOP_ITEMS: ShopItem[] = [
@@ -180,6 +182,59 @@ const SHOP_ITEMS: ShopItem[] = [
     icon: '🚀',
     bestValue: true,
   },
+
+  // ============================================
+  // MERCHANDISE - $QUACK Gear
+  // ============================================
+  {
+    id: 'merch_shirt_logo_black',
+    name: '$QUACK Logo Tee (Black)',
+    description: 'Official $QUACK logo t-shirt in black. Ships worldwide!',
+    starsPrice: 500,
+    type: 'merchandise',
+    value: 1,
+    icon: '👕',
+    popular: true,
+  },
+  {
+    id: 'merch_shirt_logo_white',
+    name: '$QUACK Logo Tee (White)',
+    description: 'Official $QUACK logo t-shirt in white. Ships worldwide!',
+    starsPrice: 500,
+    type: 'merchandise',
+    value: 1,
+    icon: '👕',
+  },
+  {
+    id: 'merch_hoodie_logo',
+    name: '$QUACK Logo Hoodie',
+    description: 'Official $QUACK logo hoodie. Premium quality!',
+    starsPrice: 800,
+    type: 'merchandise',
+    value: 1,
+    icon: '🧥',
+  },
+  {
+    id: 'merch_duck_founders',
+    name: 'Custom $QUACK Duck',
+    description: 'Your very own custom $QUACK rubber duck! First 1000 = Founders Edition with certificate.',
+    starsPrice: 350,
+    type: 'merchandise',
+    value: 1,
+    icon: '🦆',
+    bestValue: true,
+    edition: 'Founders Edition',
+    limitedQty: 1000,
+  },
+  {
+    id: 'merch_duck_standard',
+    name: '$QUACK Duck',
+    description: 'Official $QUACK rubber duck. Show your $QUACK pride!',
+    starsPrice: 250,
+    type: 'merchandise',
+    value: 1,
+    icon: '🦆',
+  },
 ];
 
 // ============================================
@@ -194,6 +249,7 @@ router.get('/shop', async (req: Request, res: Response) => {
       boosts: SHOP_ITEMS.filter(item => item.type === 'boost'),
       premium: SHOP_ITEMS.filter(item => item.type === 'premium'),
       jeepUpgrades: SHOP_ITEMS.filter(item => item.type === 'cosmetic'),
+      merchandise: SHOP_ITEMS.filter(item => item.type === 'merchandise'),
     };
 
     res.json({

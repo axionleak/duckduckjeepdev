@@ -9,11 +9,13 @@ interface ShopItem {
   name: string;
   description: string;
   starsPrice: number;
-  type: 'coins' | 'boost' | 'premium' | 'cosmetic';
+  type: 'coins' | 'boost' | 'premium' | 'cosmetic' | 'merchandise';
   value: number;
   icon: string;
   popular?: boolean;
   bestValue?: boolean;
+  edition?: string;
+  limitedQty?: number;
 }
 
 interface ShopData {
@@ -21,10 +23,11 @@ interface ShopData {
   boosts: ShopItem[];
   premium: ShopItem[];
   jeepUpgrades: ShopItem[];
+  merchandise: ShopItem[];
 }
 
 export default function ShopScreen() {
-  const [activeTab, setActiveTab] = useState<'coins' | 'boosts' | 'premium' | 'jeep'>('coins');
+  const [activeTab, setActiveTab] = useState<'coins' | 'boosts' | 'premium' | 'jeep' | 'merch'>('coins');
   const [shop, setShop] = useState<ShopData | null>(null);
   const [loading, setLoading] = useState(true);
   const [purchasing, setPurchasing] = useState<string | null>(null);
@@ -171,6 +174,7 @@ export default function ShopScreen() {
     { id: 'boosts', label: '⚡ Boosts', icon: '🚀' },
     { id: 'jeep', label: '🚗 Jeep', icon: '🔥' },
     { id: 'premium', label: '👑 Premium', icon: '⭐' },
+    { id: 'merch', label: '🦆 Merch', icon: '👕' },
   ];
 
   if (loading) {
@@ -189,6 +193,7 @@ export default function ShopScreen() {
       case 'boosts': return shop.boosts || [];
       case 'premium': return shop.premium || [];
       case 'jeep': return shop.jeepUpgrades || [];
+      case 'merch': return shop.merchandise || [];
       default: return [];
     }
   };
@@ -315,6 +320,20 @@ export default function ShopScreen() {
                         {item.id === 'jeep_tire_squeal' ? '5+ Combo Effect 🛞' : '10+ Combo Effect 🔥'}
                       </div>
                     )}
+                    {item.type === 'merchandise' && (
+                      <div className="mt-1">
+                        {item.edition && (
+                          <span className="inline-block bg-gradient-to-r from-yellow-400 to-amber-500 text-gray-900 text-xs font-bold px-2 py-1 rounded-full mr-2">
+                            ✨ {item.edition}
+                          </span>
+                        )}
+                        {item.limitedQty && (
+                          <span className="text-sm text-gray-500">
+                            First {item.limitedQty} only!
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* Buy Button */}
@@ -381,6 +400,30 @@ export default function ShopScreen() {
             </li>
             <li className="flex items-center gap-2 text-purple-700">
               <span>✅</span> Early access to features
+            </li>
+          </ul>
+        </div>
+      )}
+
+      {/* Merchandise Info */}
+      {activeTab === 'merch' && (
+        <div className="mx-4 mt-4 bg-gradient-to-r from-yellow-100 to-orange-100 rounded-xl p-4">
+          <h4 className="font-bold text-yellow-800 mb-3">🦆 $QUACK Merchandise</h4>
+          <ul className="space-y-2 text-sm">
+            <li className="flex items-center gap-2 text-yellow-700">
+              <span>👕</span> Official $QUACK logo apparel
+            </li>
+            <li className="flex items-center gap-2 text-yellow-700">
+              <span>🦆</span> Custom $QUACK rubber ducks
+            </li>
+            <li className="flex items-center gap-2 text-yellow-700">
+              <span>✨</span> First 1000 ducks = Founders Edition with certificate
+            </li>
+            <li className="flex items-center gap-2 text-yellow-700">
+              <span>🌍</span> Ships worldwide
+            </li>
+            <li className="flex items-center gap-2 text-yellow-700">
+              <span>💬</span> Questions? Message <a href="https://t.me/ziatechsllc" target="_blank" rel="noopener noreferrer" className="text-blue-600 underline">@ziatechsllc</a> on Telegram
             </li>
           </ul>
         </div>

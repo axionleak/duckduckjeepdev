@@ -1,4 +1,4 @@
-// Duck Duck Jeep - Ducky Lottery Screen
+// Duck Duck Jeep - Duck Lottery Screen
 // Minimum 50 players to start, no maximum
 // 50/30/20 split: Winner / Conservation / Business
 
@@ -326,8 +326,9 @@ export function LuckyWheelScreen() {
       {/* Header */}
       <div className="text-center p-6 text-white">
         <div className="text-5xl mb-2">🎰</div>
-        <h1 className="text-3xl font-bold">🦆 Ducky Lottery</h1>
+        <h1 className="text-3xl font-bold">🦆 Duck Lottery</h1>
         <p className="text-purple-200">Min 50 players • Winner 50% | Conservation 30%</p>
+        <p className="text-purple-300 text-xs mt-2">Need help? Message <a href="https://t.me/ziatechsllc" target="_blank" rel="noopener noreferrer" className="text-yellow-400 underline">@ziatechsllc</a> on Telegram</p>
       </div>
 
       {/* Current Round Card */}
