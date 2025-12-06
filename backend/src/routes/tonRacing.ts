@@ -61,12 +61,44 @@ interface RaceResult {
 // One active lobby per tier
 const activeLobbies: Map<number, RaceLobby> = new Map();
 
-// 🔒 ABUSE PREVENTION: Track used transaction hashes (prevent double-spend)
-const usedTxHashes: Set<string> = new Set();
+// 🔒 ABUSE PREVENTION: Track used transaction hashes (in-memory cache + DB)
+const usedTxHashesCache: Set<string> = new Set();
 
 // 🔒 ABUSE PREVENTION: Rate limiting per user
 const lastJoinAttempt: Map<string, number> = new Map();
 const JOIN_COOLDOWN_MS = 5000; // 5 seconds between join attempts
+
+// 🔒 HELPER: Check if txHash has been used (checks DB if not in cache)
+async function isTxHashUsed(txHash: string): Promise<boolean> {
+  if (usedTxHashesCache.has(txHash)) return true;
+  
+  try {
+    const result = await query(
+      'SELECT tx_hash FROM used_tx_hashes WHERE tx_hash = $1',
+      [txHash]
+    );
+    if (result.rows.length > 0) {
+      usedTxHashesCache.add(txHash); // Add to cache
+      return true;
+    }
+  } catch (e) {
+    console.error('Error checking txHash:', e);
+  }
+  return false;
+}
+
+// 🔒 HELPER: Mark txHash as used (persists to DB)
+async function markTxHashUsed(txHash: string, telegramId: string, entryFeeTon: number, lobbyType?: string): Promise<void> {
+  usedTxHashesCache.add(txHash);
+  try {
+    await query(
+      'INSERT INTO used_tx_hashes (tx_hash, telegram_id, entry_fee_ton, lobby_type, created_at) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING',
+      [txHash, telegramId, entryFeeTon, lobbyType || 'standard', Date.now()]
+    );
+  } catch (e) {
+    console.error('Error persisting txHash:', e);
+  }
+}
 
 // 🔒 HELPER: Check if player is in ANY active lobby
 function isPlayerInAnyLobby(telegramId: string): { inLobby: boolean; lobbyTier?: number; lobbyStatus?: string } {
@@ -407,8 +439,9 @@ router.post('/join', async (req: Request, res: Response) => {
     const isMainnet = process.env.TON_NETWORK === 'mainnet';
     
     if (txHash && !skipVerification) {
-      // 🔒 CHECK: Transaction hash not already used
-      if (usedTxHashes.has(txHash)) {
+      // 🔒 CHECK: Transaction hash not already used (DB + cache)
+      const txUsed = await isTxHashUsed(txHash);
+      if (txUsed) {
         return res.status(400).json({ 
           error: 'This transaction has already been used',
           message: 'Each payment can only be used once. Please make a new payment.'
@@ -429,8 +462,8 @@ router.post('/join', async (req: Request, res: Response) => {
         });
       }
 
-      // 🔒 MARK TX AS USED (prevent reuse)
-      usedTxHashes.add(txHash);
+      // 🔒 MARK TX AS USED (persists to DB)
+      await markTxHashUsed(txHash, telegramIdStr, entryFeeTon, `tier_${entryFeeTon}`);
       console.log(`🔒 TX marked as used: ${txHash.slice(0, 16)}...`);
 
     } else if (!isMainnet) {
@@ -622,10 +655,9 @@ router.post('/ready', async (req: Request, res: Response) => {
         lobby.countdownStartedAt = Date.now();
         countdownStarted = true;
 
-        // Schedule race start
+        // Schedule race start (use lobbyFee to capture correct value)
         const lobbyFee = lobby.entryFeeTon;
         setTimeout(() => startRace(lobbyFee), COUNTDOWN_SECONDS * 1000);
-        setTimeout(() => startRace(entryFeeTon), COUNTDOWN_SECONDS * 1000);
       }
     }
 

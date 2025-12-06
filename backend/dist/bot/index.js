@@ -6,6 +6,7 @@ exports.createInvoiceLink = createInvoiceLink;
 exports.startPolling = startPolling;
 const grammy_1 = require("grammy");
 const playerStore_js_1 = require("../store/playerStore.js");
+const index_js_1 = require("../db/index.js");
 // Shop items configuration (keep in sync with payments.ts)
 const SHOP_ITEMS = {
     coins_starter: { name: 'Starter Pack', description: '10,000 coins', stars: 10, value: 10000 },
@@ -269,6 +270,16 @@ if (exports.bot) {
             if (!item) {
                 await ctx.reply('⚠️ Error processing purchase. Please contact support.');
                 return;
+            }
+            // 🔒 SECURITY: Record verified payment in database FIRST to prevent double-crediting
+            try {
+                await (0, index_js_1.query)(`INSERT INTO bot_verified_payments (telegram_payment_id, telegram_id, item_id, stars_amount, credited, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           ON CONFLICT (telegram_payment_id) DO NOTHING`, [paymentId, String(telegramId), itemId, payment.total_amount, true, Date.now()]);
+                console.log(`🔒 Payment ${paymentId} recorded in database`);
+            }
+            catch (dbError) {
+                console.error('Error recording payment:', dbError);
             }
             console.log(`💰 User ${telegramId} purchased ${itemId} for ${payment.total_amount} stars`);
             // Credit the user's account based on purchase type

@@ -514,6 +514,29 @@ async function initDatabase() {
         completed_at BIGINT
       );
     `);
+        // Create used_tx_hashes table - prevents transaction replay attacks
+        await client.query(`
+      CREATE TABLE IF NOT EXISTS used_tx_hashes (
+        tx_hash VARCHAR(100) PRIMARY KEY,
+        telegram_id VARCHAR(50) NOT NULL,
+        entry_fee_ton DECIMAL(12, 4) NOT NULL,
+        lobby_type VARCHAR(20),
+        created_at BIGINT NOT NULL
+      );
+    `);
+        // Create bot_verified_payments table - tracks payments verified by Telegram bot
+        // This table records payments that were confirmed via the bot's successful_payment handler
+        await client.query(`
+      CREATE TABLE IF NOT EXISTS bot_verified_payments (
+        id SERIAL PRIMARY KEY,
+        telegram_payment_id VARCHAR(255) UNIQUE NOT NULL,
+        telegram_id VARCHAR(50) NOT NULL,
+        item_id VARCHAR(100) NOT NULL,
+        stars_amount INT NOT NULL,
+        credited BOOLEAN DEFAULT true,
+        created_at BIGINT NOT NULL
+      );
+    `);
         // Create race_results_ton table - stores race results
         await client.query(`
       CREATE TABLE IF NOT EXISTS race_results_ton (
@@ -580,6 +603,16 @@ async function initDatabase() {
       DO $$ 
       BEGIN 
         BEGIN ALTER TABLE conservation_contributions ADD COLUMN source VARCHAR(30) DEFAULT 'purchase'; EXCEPTION WHEN duplicate_column THEN NULL; END;
+      END $$;
+    `);
+        // Add conservation payout tracking columns to ton_races
+        await client.query(`
+      DO $$ 
+      BEGIN 
+        BEGIN ALTER TABLE ton_races ADD COLUMN winner_payout_sent BOOLEAN DEFAULT false; EXCEPTION WHEN duplicate_column THEN NULL; END;
+        BEGIN ALTER TABLE ton_races ADD COLUMN winner_payout_tx VARCHAR(100); EXCEPTION WHEN duplicate_column THEN NULL; END;
+        BEGIN ALTER TABLE ton_races ADD COLUMN conservation_payout_sent BOOLEAN DEFAULT false; EXCEPTION WHEN duplicate_column THEN NULL; END;
+        BEGIN ALTER TABLE ton_races ADD COLUMN conservation_payout_tx VARCHAR(100); EXCEPTION WHEN duplicate_column THEN NULL; END;
       END $$;
     `);
         console.log('✅ Database tables initialized');

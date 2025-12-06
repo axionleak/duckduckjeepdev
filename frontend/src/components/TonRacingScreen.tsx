@@ -9,6 +9,7 @@ const API_URL = import.meta.env.VITE_API_URL || 'https://duckduckjeep-api-8e2278
 interface TonRacingScreenProps {
   telegramId: string;
   username?: string;
+  onNavigate?: (tab: string) => void;
 }
 
 // Entry fee tiers in TON
@@ -52,7 +53,7 @@ interface RaceResult {
 
 type ScreenState = 'fee-select' | 'lobby' | 'countdown' | 'racing' | 'results';
 
-export default function TonRacingScreen({ telegramId, username }: TonRacingScreenProps) {
+export default function TonRacingScreen({ telegramId, username, onNavigate }: TonRacingScreenProps) {
   const [screenState, setScreenState] = useState<ScreenState>('fee-select');
   const [selectedFee, setSelectedFee] = useState<number>(0.1);
   const [lobby, setLobby] = useState<Lobby | null>(null);
@@ -306,6 +307,14 @@ export default function TonRacingScreen({ telegramId, username }: TonRacingScree
           <p className="text-gray-400 text-sm">
             Bet TON • Race 10+ Players • Win Big!
           </p>
+          {onNavigate && (
+            <button
+              onClick={() => onNavigate('race-history')}
+              className="mt-3 px-4 py-2 bg-slate-700 hover:bg-slate-600 text-white text-sm rounded-lg transition-colors"
+            >
+              📊 View My Race History
+            </button>
+          )}
         </div>
 
         {/* Rules Card */}

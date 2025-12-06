@@ -268,9 +268,9 @@ router.post('/create-invoice', async (req: Request, res: Response) => {
 
 // ============================================
 // POST /api/payments/verify
-// Verify a successful payment and credit the user
-// Shop purchases: 100% to business (after Telegram's 30% cut)
-// Lottery/Racing: 40% business, 30% to winner via instant TON
+// Verify a successful payment - ONLY confirms bot-verified payments
+// The bot's successful_payment handler credits users, this endpoint
+// just confirms the payment status for the frontend
 // ============================================
 router.post('/verify', async (req: Request, res: Response) => {
   try {
@@ -285,169 +285,43 @@ router.post('/verify', async (req: Request, res: Response) => {
       return res.status(404).json({ error: 'Item not found' });
     }
 
-    // In production, verify the payment with Telegram Bot API
-    // For now, we'll trust the client and process the reward
+    // 🔒 SECURITY: Check if this payment was verified by the Telegram bot
+    // The bot's successful_payment handler records all verified payments
+    if (paymentId) {
+      const verifiedPayment = await query(
+        'SELECT id, credited FROM bot_verified_payments WHERE telegram_payment_id = $1 AND telegram_id = $2',
+        [paymentId, telegramId]
+      );
 
-    const now = Date.now();
-    const starsAmount = item.starsPrice;
-    
-    // Revenue split: 10% goes to Duck Conservation Fund! 🦆
-    const conservationShare = Math.floor(starsAmount * CONSERVATION_FUND_PERCENT);
-    const conservationUsd = conservationShare * STARS_TO_USD_RATE;
-    const businessShare = starsAmount - conservationShare;
-
-    // Get player ID
-    const playerResult = await query(
-      'SELECT id FROM players WHERE telegram_id = $1',
-      [telegramId]
-    );
-    
-    const playerId = playerResult.rows[0]?.id;
-
-    // Record the purchase in the database
-    const purchaseResult = await query(
-      `INSERT INTO purchases (player_id, telegram_id, item_id, stars_spent, telegram_payment_id, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-      [playerId, telegramId, itemId, starsAmount, paymentId || null, now]
-    );
-    
-    const purchaseId = purchaseResult.rows[0].id;
-
-    // Record the revenue split with conservation fund
-    await query(
-      `INSERT INTO revenue_splits (purchase_id, stars_total, business_share, payout_pool_share, reserve_share, conservation_share, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [purchaseId, starsAmount, businessShare, 0, 0, conservationShare, now]
-    );
-
-    // Add to conservation fund 🦆
-    await query(
-      `UPDATE conservation_fund SET 
-        total_stars = total_stars + $1, 
-        total_usd = total_usd + $2,
-        last_updated = $3
-       WHERE id = 1`,
-      [conservationShare, conservationUsd, now]
-    );
-
-    // Record individual contribution
-    await query(
-      `INSERT INTO conservation_contributions (purchase_id, telegram_id, stars_amount, usd_amount, created_at)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [purchaseId, telegramId, conservationShare, conservationUsd, now]
-    );
-
-    console.log(`🦆 Conservation fund: +${conservationShare} stars ($${conservationUsd.toFixed(4)}) from ${telegramId}`);
-
-    // No payout pool contribution from shop purchases
-    // Payouts only from lottery/racing entry fees
-
-    // Update player's total spent
-    await query(
-      `UPDATE players SET total_spent_stars = total_spent_stars + $1 WHERE telegram_id = $2`,
-      [starsAmount, telegramId]
-    );
-
-    let reward: any = {};
-
-    switch (item.type) {
-      case 'coins':
-        // Add coins to player balance
-        await query(
-          `UPDATE players SET quack_balance = quack_balance + $1, total_earned = total_earned + $1 WHERE telegram_id = $2`,
-          [item.value, telegramId]
-        );
-        reward = {
-          type: 'coins',
-          amount: item.value,
-          message: `Added ${item.value.toLocaleString()} coins to your account!`,
-        };
-        break;
-
-      case 'boost':
-        const boostDuration = item.id.includes('30m') ? 30 * 60 * 1000 : 60 * 60 * 1000;
-        const boostExpiresAt = now + boostDuration;
-        await query(
-          `UPDATE players SET boost_active = true, boost_multiplier = $1, boost_expires_at = $2 WHERE telegram_id = $3`,
-          [item.value, boostExpiresAt, telegramId]
-        );
-        reward = {
-          type: 'boost',
-          multiplier: item.value,
-          duration: boostDuration,
-          expiresAt: new Date(boostExpiresAt).toISOString(),
-          message: `${item.value}x boost activated for ${item.id.includes('30m') ? '30 minutes' : '1 hour'}!`,
-        };
-        break;
-
-      case 'premium':
-        const premiumDays = item.value;
-        const isLifetime = item.id.includes('lifetime');
-        const premiumExpiresAt = isLifetime ? null : now + (premiumDays * 24 * 60 * 60 * 1000);
-        await query(
-          `UPDATE players SET premium_active = true, premium_expires_at = $1, premium_is_lifetime = $2 WHERE telegram_id = $3`,
-          [premiumExpiresAt, isLifetime, telegramId]
-        );
-        reward = {
-          type: 'premium',
-          days: premiumDays,
-          expiresAt: premiumExpiresAt ? new Date(premiumExpiresAt).toISOString() : null,
-          features: ['no_ads', 'bonus_multiplier', 'exclusive_badge'],
-          message: isLifetime 
-            ? 'Lifetime Premium activated! 👑' 
-            : `Premium activated for ${premiumDays} days!`,
-        };
-        break;
-
-      case 'cosmetic':
-        // Handle Jeep visual effect upgrades
-        let effectName = '';
-        let effectKey = '';
+      if (verifiedPayment.rows.length > 0 && verifiedPayment.rows[0].credited) {
+        // Payment was verified by bot - return success confirmation
+        console.log(`✅ Payment ${paymentId} verified - already credited by bot`);
         
-        if (item.id === 'jeep_tire_squeal') {
-          effectName = 'Tire Squeal Effect';
-          effectKey = 'tireSqueal';
-        } else if (item.id === 'jeep_afterburner') {
-          effectName = 'Afterburner Flames';
-          effectKey = 'afterburner';
-        }
-        
-        // Store the unlock in the database
-        await query(
-          `INSERT INTO player_cosmetics (telegram_id, cosmetic_id, unlocked_at)
-           VALUES ($1, $2, $3)
-           ON CONFLICT (telegram_id, cosmetic_id) DO NOTHING`,
-          [telegramId, item.id, now]
-        );
-        
-        reward = {
-          type: 'cosmetic',
-          effectId: item.id,
-          effectKey: effectKey,
-          message: `${effectName} unlocked! 🎉 ${item.id === 'jeep_tire_squeal' ? 'Get 5+ combo to see tire smoke!' : 'Get 10+ combo to blast afterburner flames!'}`,
-        };
-        break;
+        return res.json({
+          success: true,
+          message: 'Payment verified and credited',
+          purchase: {
+            itemId: item.id,
+            itemName: item.name,
+            starsSpent: item.starsPrice,
+            purchasedAt: new Date().toISOString(),
+          },
+          reward: {
+            type: item.type,
+            value: item.value,
+            message: `${item.name} applied to your account!`,
+          },
+        });
+      }
     }
 
-    // Log the purchase
-    console.log(`💫 Purchase: User ${telegramId} bought ${item.id} for ${starsAmount} stars`);
-    console.log(`   💰 100% to Business (after Telegram's 30% cut)`);
-
-    res.json({
-      success: true,
-      purchase: {
-        id: purchaseId,
-        itemId: item.id,
-        itemName: item.name,
-        starsSpent: starsAmount,
-        purchasedAt: new Date(now).toISOString(),
-      },
-      revenueSplit: {
-        telegram: '30%',
-        business: '70%',
-        note: 'Shop purchases go 100% to business. Player payouts only from lottery/racing.',
-      },
-      reward,
+    // 🔒 SECURITY: If no paymentId provided or not found in verified payments,
+    // this is likely an attempt to claim items without paying
+    console.warn(`⚠️ Unverified payment attempt: telegramId=${telegramId}, itemId=${itemId}, paymentId=${paymentId || 'NONE'}`);
+    
+    return res.status(400).json({ 
+      error: 'Payment not verified',
+      message: 'Please complete the payment through Telegram first. If you already paid, wait a moment and try again.',
     });
   } catch (error) {
     console.error('Error verifying payment:', error);

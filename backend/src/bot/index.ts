@@ -2,6 +2,7 @@
 
 import { Bot, webhookCallback, InlineKeyboard } from 'grammy';
 import { addCoins, activateBoost, activatePremium, getOrCreatePlayer } from '../store/playerStore.js';
+import { query } from '../db/index.js';
 
 // Shop items configuration (keep in sync with payments.ts)
 const SHOP_ITEMS = {
@@ -335,6 +336,19 @@ if (bot) {
       if (!item) {
         await ctx.reply('⚠️ Error processing purchase. Please contact support.');
         return;
+      }
+
+      // 🔒 SECURITY: Record verified payment in database FIRST to prevent double-crediting
+      try {
+        await query(
+          `INSERT INTO bot_verified_payments (telegram_payment_id, telegram_id, item_id, stars_amount, credited, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           ON CONFLICT (telegram_payment_id) DO NOTHING`,
+          [paymentId, String(telegramId), itemId, payment.total_amount, true, Date.now()]
+        );
+        console.log(`🔒 Payment ${paymentId} recorded in database`);
+      } catch (dbError) {
+        console.error('Error recording payment:', dbError);
       }
 
       console.log(`💰 User ${telegramId} purchased ${itemId} for ${payment.total_amount} stars`);

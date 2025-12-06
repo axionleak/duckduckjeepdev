@@ -238,9 +238,9 @@ router.post('/create-invoice', async (req, res) => {
 });
 // ============================================
 // POST /api/payments/verify
-// Verify a successful payment and credit the user
-// Shop purchases: 100% to business (after Telegram's 30% cut)
-// Lottery/Racing: 40% business, 30% to winner via instant TON
+// Verify a successful payment - ONLY confirms bot-verified payments
+// The bot's successful_payment handler credits users, this endpoint
+// just confirms the payment status for the frontend
 // ============================================
 router.post('/verify', async (req, res) => {
     try {
@@ -252,118 +252,36 @@ router.post('/verify', async (req, res) => {
         if (!item) {
             return res.status(404).json({ error: 'Item not found' });
         }
-        // In production, verify the payment with Telegram Bot API
-        // For now, we'll trust the client and process the reward
-        const now = Date.now();
-        const starsAmount = item.starsPrice;
-        // Revenue split: 10% goes to Duck Conservation Fund! 🦆
-        const conservationShare = Math.floor(starsAmount * CONSERVATION_FUND_PERCENT);
-        const conservationUsd = conservationShare * STARS_TO_USD_RATE;
-        const businessShare = starsAmount - conservationShare;
-        // Get player ID
-        const playerResult = await (0, index_js_2.query)('SELECT id FROM players WHERE telegram_id = $1', [telegramId]);
-        const playerId = playerResult.rows[0]?.id;
-        // Record the purchase in the database
-        const purchaseResult = await (0, index_js_2.query)(`INSERT INTO purchases (player_id, telegram_id, item_id, stars_spent, telegram_payment_id, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`, [playerId, telegramId, itemId, starsAmount, paymentId || null, now]);
-        const purchaseId = purchaseResult.rows[0].id;
-        // Record the revenue split with conservation fund
-        await (0, index_js_2.query)(`INSERT INTO revenue_splits (purchase_id, stars_total, business_share, payout_pool_share, reserve_share, conservation_share, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`, [purchaseId, starsAmount, businessShare, 0, 0, conservationShare, now]);
-        // Add to conservation fund 🦆
-        await (0, index_js_2.query)(`UPDATE conservation_fund SET 
-        total_stars = total_stars + $1, 
-        total_usd = total_usd + $2,
-        last_updated = $3
-       WHERE id = 1`, [conservationShare, conservationUsd, now]);
-        // Record individual contribution
-        await (0, index_js_2.query)(`INSERT INTO conservation_contributions (purchase_id, telegram_id, stars_amount, usd_amount, created_at)
-       VALUES ($1, $2, $3, $4, $5)`, [purchaseId, telegramId, conservationShare, conservationUsd, now]);
-        console.log(`🦆 Conservation fund: +${conservationShare} stars ($${conservationUsd.toFixed(4)}) from ${telegramId}`);
-        // No payout pool contribution from shop purchases
-        // Payouts only from lottery/racing entry fees
-        // Update player's total spent
-        await (0, index_js_2.query)(`UPDATE players SET total_spent_stars = total_spent_stars + $1 WHERE telegram_id = $2`, [starsAmount, telegramId]);
-        let reward = {};
-        switch (item.type) {
-            case 'coins':
-                // Add coins to player balance
-                await (0, index_js_2.query)(`UPDATE players SET quack_balance = quack_balance + $1, total_earned = total_earned + $1 WHERE telegram_id = $2`, [item.value, telegramId]);
-                reward = {
-                    type: 'coins',
-                    amount: item.value,
-                    message: `Added ${item.value.toLocaleString()} coins to your account!`,
-                };
-                break;
-            case 'boost':
-                const boostDuration = item.id.includes('30m') ? 30 * 60 * 1000 : 60 * 60 * 1000;
-                const boostExpiresAt = now + boostDuration;
-                await (0, index_js_2.query)(`UPDATE players SET boost_active = true, boost_multiplier = $1, boost_expires_at = $2 WHERE telegram_id = $3`, [item.value, boostExpiresAt, telegramId]);
-                reward = {
-                    type: 'boost',
-                    multiplier: item.value,
-                    duration: boostDuration,
-                    expiresAt: new Date(boostExpiresAt).toISOString(),
-                    message: `${item.value}x boost activated for ${item.id.includes('30m') ? '30 minutes' : '1 hour'}!`,
-                };
-                break;
-            case 'premium':
-                const premiumDays = item.value;
-                const isLifetime = item.id.includes('lifetime');
-                const premiumExpiresAt = isLifetime ? null : now + (premiumDays * 24 * 60 * 60 * 1000);
-                await (0, index_js_2.query)(`UPDATE players SET premium_active = true, premium_expires_at = $1, premium_is_lifetime = $2 WHERE telegram_id = $3`, [premiumExpiresAt, isLifetime, telegramId]);
-                reward = {
-                    type: 'premium',
-                    days: premiumDays,
-                    expiresAt: premiumExpiresAt ? new Date(premiumExpiresAt).toISOString() : null,
-                    features: ['no_ads', 'bonus_multiplier', 'exclusive_badge'],
-                    message: isLifetime
-                        ? 'Lifetime Premium activated! 👑'
-                        : `Premium activated for ${premiumDays} days!`,
-                };
-                break;
-            case 'cosmetic':
-                // Handle Jeep visual effect upgrades
-                let effectName = '';
-                let effectKey = '';
-                if (item.id === 'jeep_tire_squeal') {
-                    effectName = 'Tire Squeal Effect';
-                    effectKey = 'tireSqueal';
-                }
-                else if (item.id === 'jeep_afterburner') {
-                    effectName = 'Afterburner Flames';
-                    effectKey = 'afterburner';
-                }
-                // Store the unlock in the database
-                await (0, index_js_2.query)(`INSERT INTO player_cosmetics (telegram_id, cosmetic_id, unlocked_at)
-           VALUES ($1, $2, $3)
-           ON CONFLICT (telegram_id, cosmetic_id) DO NOTHING`, [telegramId, item.id, now]);
-                reward = {
-                    type: 'cosmetic',
-                    effectId: item.id,
-                    effectKey: effectKey,
-                    message: `${effectName} unlocked! 🎉 ${item.id === 'jeep_tire_squeal' ? 'Get 5+ combo to see tire smoke!' : 'Get 10+ combo to blast afterburner flames!'}`,
-                };
-                break;
+        // 🔒 SECURITY: Check if this payment was verified by the Telegram bot
+        // The bot's successful_payment handler records all verified payments
+        if (paymentId) {
+            const verifiedPayment = await (0, index_js_2.query)('SELECT id, credited FROM bot_verified_payments WHERE telegram_payment_id = $1 AND telegram_id = $2', [paymentId, telegramId]);
+            if (verifiedPayment.rows.length > 0 && verifiedPayment.rows[0].credited) {
+                // Payment was verified by bot - return success confirmation
+                console.log(`✅ Payment ${paymentId} verified - already credited by bot`);
+                return res.json({
+                    success: true,
+                    message: 'Payment verified and credited',
+                    purchase: {
+                        itemId: item.id,
+                        itemName: item.name,
+                        starsSpent: item.starsPrice,
+                        purchasedAt: new Date().toISOString(),
+                    },
+                    reward: {
+                        type: item.type,
+                        value: item.value,
+                        message: `${item.name} applied to your account!`,
+                    },
+                });
+            }
         }
-        // Log the purchase
-        console.log(`💫 Purchase: User ${telegramId} bought ${item.id} for ${starsAmount} stars`);
-        console.log(`   💰 100% to Business (after Telegram's 30% cut)`);
-        res.json({
-            success: true,
-            purchase: {
-                id: purchaseId,
-                itemId: item.id,
-                itemName: item.name,
-                starsSpent: starsAmount,
-                purchasedAt: new Date(now).toISOString(),
-            },
-            revenueSplit: {
-                telegram: '30%',
-                business: '70%',
-                note: 'Shop purchases go 100% to business. Player payouts only from lottery/racing.',
-            },
-            reward,
+        // 🔒 SECURITY: If no paymentId provided or not found in verified payments,
+        // this is likely an attempt to claim items without paying
+        console.warn(`⚠️ Unverified payment attempt: telegramId=${telegramId}, itemId=${itemId}, paymentId=${paymentId || 'NONE'}`);
+        return res.status(400).json({
+            error: 'Payment not verified',
+            message: 'Please complete the payment through Telegram first. If you already paid, wait a moment and try again.',
         });
     }
     catch (error) {
@@ -524,6 +442,134 @@ router.get('/my-conservation-contribution/:telegramId', async (req, res) => {
     catch (error) {
         console.error('Error fetching user conservation contribution:', error);
         res.status(500).json({ error: 'Failed to fetch contribution' });
+    }
+});
+// ============================================
+// GET /api/payments/conservation-wallet
+// 🦆🌿 FULLY TRANSPARENT CONSERVATION WALLET
+// Shows REAL blockchain balance - NOT a database number!
+// Verify on: https://tonscan.org/address/{address}
+// ============================================
+router.get('/conservation-wallet', async (req, res) => {
+    try {
+        const conservationAddress = process.env.CONSERVATION_WALLET_ADDRESS;
+        if (!conservationAddress) {
+            return res.status(500).json({
+                error: 'Conservation wallet not configured',
+                message: 'CONSERVATION_WALLET_ADDRESS environment variable not set'
+            });
+        }
+        // Fetch REAL balance from TON blockchain
+        const IS_MAINNET = process.env.TON_NETWORK === 'mainnet';
+        const API_BASE = IS_MAINNET
+            ? 'https://toncenter.com/api/v2'
+            : 'https://testnet.toncenter.com/api/v2';
+        let balanceTon = 0;
+        let balanceNano = '0';
+        let txCount = 0;
+        try {
+            // Fetch balance
+            const balanceResponse = await fetch(`${API_BASE}/getAddressBalance?address=${conservationAddress}`);
+            const balanceData = await balanceResponse.json();
+            if (balanceData.ok && balanceData.result) {
+                balanceNano = balanceData.result;
+                balanceTon = parseInt(balanceNano) / 1000000000; // Convert nanoton to TON
+            }
+            // Fetch transaction count (how many deposits)
+            const txResponse = await fetch(`${API_BASE}/getTransactions?address=${conservationAddress}&limit=100`);
+            const txData = await txResponse.json();
+            if (txData.ok && Array.isArray(txData.result)) {
+                txCount = txData.result.length;
+            }
+        }
+        catch (fetchError) {
+            console.error('Error fetching from TON API:', fetchError);
+        }
+        // Current TON price (approximate, could fetch from API)
+        const TON_USD_PRICE = 6.0; // Update this or fetch dynamically
+        const balanceUsd = balanceTon * TON_USD_PRICE;
+        res.json({
+            success: true,
+            wallet: {
+                // 🔒 THE WALLET ADDRESS - VERIFY ON BLOCKCHAIN!
+                address: conservationAddress,
+                // 💰 REAL blockchain balance
+                balanceTon: parseFloat(balanceTon.toFixed(4)),
+                balanceNano: balanceNano,
+                balanceUsd: parseFloat(balanceUsd.toFixed(2)),
+                // 📊 Stats
+                transactionCount: txCount,
+                network: IS_MAINNET ? 'mainnet' : 'testnet',
+                // 🔗 Verification links
+                explorerUrl: IS_MAINNET
+                    ? `https://tonscan.org/address/${conservationAddress}`
+                    : `https://testnet.tonscan.org/address/${conservationAddress}`,
+                tonviewerUrl: IS_MAINNET
+                    ? `https://tonviewer.com/${conservationAddress}`
+                    : `https://testnet.tonviewer.com/${conservationAddress}`,
+                // 🦆 Mission
+                mission: '100% of funds in this wallet go to purchasing protected duck habitats',
+                transparency: 'This balance is fetched directly from the TON blockchain - verify it yourself!',
+                // 💎 Goals
+                goalAmount: 1000000, // $1M first land purchase
+                progressPercent: parseFloat(((balanceUsd / 1000000) * 100).toFixed(4)),
+                lastUpdated: Date.now(),
+            }
+        });
+    }
+    catch (error) {
+        console.error('Error fetching conservation wallet:', error);
+        res.status(500).json({ error: 'Failed to fetch conservation wallet' });
+    }
+});
+// ============================================
+// GET /api/payments/conservation-milestones
+// Get conservation fund milestones and achievements 🦆🎯
+// ============================================
+const MILESTONES = [
+    { amount: 100, name: 'First Ripple', emoji: '🌊', message: '$100 raised! The first step toward saving ducks!' },
+    { amount: 500, name: 'Pond Starter', emoji: '🪷', message: '$500 raised! Enough to protect a small wetland!' },
+    { amount: 1000, name: 'Wetland Guardian', emoji: '🦆', message: '$1,000 raised! Real impact for real ducks!' },
+    { amount: 5000, name: 'Habitat Hero', emoji: '🏆', message: '$5,000 raised! Multiple habitats can be protected!' },
+    { amount: 10000, name: 'Duck Dynasty', emoji: '👑', message: '$10,000 raised! You\'re changing duck lives!' },
+    { amount: 50000, name: 'Conservation Champion', emoji: '🌟', message: '$50,000 raised! Major land purchase incoming!' },
+    { amount: 100000, name: 'Sanctuary Builder', emoji: '🏛️', message: '$100,000 raised! Building a duck sanctuary!' },
+    { amount: 500000, name: 'Wildlife Legend', emoji: '🌍', message: '$500,000 raised! Half way to our first land purchase!' },
+    { amount: 1000000, name: 'Million Duck March', emoji: '🎉', message: '$1,000,000 raised! LAND PURCHASE TIME! 🦆🏡' },
+];
+router.get('/conservation-milestones', async (req, res) => {
+    try {
+        // Get current fund total
+        const fundResult = await (0, index_js_2.query)('SELECT total_usd FROM conservation_fund WHERE id = 1');
+        const currentAmount = parseFloat(fundResult.rows[0]?.total_usd || '0');
+        // Determine which milestones are reached
+        const milestonesWithStatus = MILESTONES.map(m => ({
+            ...m,
+            reached: currentAmount >= m.amount,
+            current: currentAmount >= m.amount && (!MILESTONES.find(next => next.amount > m.amount && currentAmount >= next.amount)),
+            progress: Math.min((currentAmount / m.amount) * 100, 100).toFixed(1)
+        }));
+        // Find next milestone
+        const nextMilestone = MILESTONES.find(m => currentAmount < m.amount);
+        const amountToNext = nextMilestone ? nextMilestone.amount - currentAmount : 0;
+        // Count reached milestones
+        const reachedCount = MILESTONES.filter(m => currentAmount >= m.amount).length;
+        res.json({
+            success: true,
+            currentAmount: currentAmount.toFixed(2),
+            milestones: milestonesWithStatus,
+            nextMilestone: nextMilestone ? {
+                ...nextMilestone,
+                amountNeeded: amountToNext.toFixed(2),
+                progressPercent: ((currentAmount / nextMilestone.amount) * 100).toFixed(1)
+            } : null,
+            reachedCount,
+            totalMilestones: MILESTONES.length
+        });
+    }
+    catch (error) {
+        console.error('Error fetching milestones:', error);
+        res.status(500).json({ error: 'Failed to fetch milestones' });
     }
 });
 exports.default = router;
