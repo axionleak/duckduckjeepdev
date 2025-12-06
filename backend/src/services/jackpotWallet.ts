@@ -387,10 +387,11 @@ class JackpotWalletService {
 
     try {
       // Find payouts that failed or are stuck in pending/processing
+      // For winner payouts, join with players table to get wallet address
       const failedPayouts = await query(
-        `SELECT p.*, r.winner_address 
+        `SELECT p.*, pl.ton_wallet_address as winner_wallet
          FROM ton_race_payouts p
-         LEFT JOIN ton_races r ON p.race_id::text = r.id::text
+         LEFT JOIN players pl ON p.telegram_id = pl.telegram_id
          WHERE p.status IN ('failed', 'pending', 'processing')
          AND p.created_at > $1
          ORDER BY p.created_at ASC
@@ -405,7 +406,7 @@ class JackpotWalletService {
         // Determine the address based on payout type
         let toAddress = '';
         if (payout.payout_type === 'winner') {
-          toAddress = payout.winner_address || '';
+          toAddress = payout.winner_wallet || '';
         } else if (payout.payout_type === 'conservation') {
           toAddress = process.env.CONSERVATION_WALLET_ADDRESS || '';
         } else if (payout.payout_type === 'business') {
@@ -413,7 +414,7 @@ class JackpotWalletService {
         }
 
         if (!toAddress) {
-          console.error(`❌ No address for payout #${payout.id}`);
+          console.error(`❌ No address for payout #${payout.id} (type: ${payout.payout_type})`);
           failed++;
           continue;
         }
