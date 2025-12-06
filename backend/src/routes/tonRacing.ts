@@ -1,12 +1,13 @@
 // Duck Duck Jeep - TON Racing System
 // Bet-based tap races where all players pay the same TON entry fee
-// Winner takes 60%, 20% to conservation, 20% to business
-// Uses TxTracer for payment verification and batch payouts
+// Winner takes 50%, 30% to conservation, 20% to business
+// Uses Jackpot Wallet for entry fees, separate wallets for payouts
 
 import { Router, Request, Response } from 'express';
 import { query } from '../db/index.js';
 import tonWallet from '../services/tonWallet.js';
 import tonTransactions from '../services/tonTransactions.js';
+import jackpotWallet from '../services/jackpotWallet.js';
 
 const router = Router();
 
@@ -21,9 +22,9 @@ const RACE_DURATION_SECONDS = 30;
 // Entry fee tiers (in TON)
 const ENTRY_TIERS = [0.1, 0.5, 1, 2, 5];
 
-// Prize distribution
-const WINNER_PERCENTAGE = 60;
-const CONSERVATION_PERCENTAGE = 20;
+// Prize distribution - 50/30/20 split
+const WINNER_PERCENTAGE = 50;
+const CONSERVATION_PERCENTAGE = 30;
 const BUSINESS_PERCENTAGE = 20;
 
 // Active race lobbies (in-memory, keyed by entry fee)
@@ -213,29 +214,33 @@ router.get('/lobby/:entryFee', async (req: Request, res: Response) => {
 
 // ============================================
 // GET /api/ton-racing/payment-address
-// Get the TON wallet address for race entry payments
+// Get the JACKPOT wallet address for race entry payments
+// Entry fees go to Jackpot, payouts come from Jackpot
 // ============================================
 router.get('/payment-address', async (req: Request, res: Response) => {
   try {
-    // Try to get from env first, fallback to tonWallet service
-    let address = process.env.TON_WALLET_ADDRESS;
+    // Use Jackpot wallet for race entry fees
+    let address = process.env.JACKPOT_WALLET_ADDRESS;
     
     if (!address) {
-      address = await tonWallet.getWalletAddress() || undefined;
+      // Initialize jackpot wallet to get address
+      await jackpotWallet.initialize();
+      address = jackpotWallet.getAddress();
     }
     
+    // Fallback to operations wallet if no jackpot
     if (!address) {
-      address = tonTransactions.getWalletAddress() || undefined;
+      address = await tonWallet.getWalletAddress() || undefined;
     }
     
     if (!address) {
       return res.status(500).json({ error: 'Payment address not configured' });
     }
     
-    // Get current balance
+    // Get jackpot balance
     let balance = 0;
     try {
-      balance = await tonTransactions.getBalance();
+      balance = await jackpotWallet.getBalance();
     } catch (e) {
       // Ignore balance fetch errors
     }
@@ -243,9 +248,15 @@ router.get('/payment-address', async (req: Request, res: Response) => {
     res.json({
       success: true,
       address,
+      walletType: 'jackpot',
       network: process.env.TON_NETWORK || 'testnet',
       balance: balance.toFixed(4),
-      note: 'Send exact entry fee amount in TON'
+      note: 'Send exact entry fee amount in TON to join race',
+      payoutSplit: {
+        winner: '50%',
+        conservation: '30%',
+        business: '20%'
+      }
     });
   } catch (error) {
     console.error('Get payment address error:', error);
@@ -807,59 +818,77 @@ async function endRace(entryFeeTon: number) {
     `, [winner.telegramId]);
 
     const winnerWallet = walletResult.rows[0]?.ton_wallet_address;
+    const conservationWallet = process.env.CONSERVATION_WALLET_ADDRESS;
+    const businessWallet = await tonWallet.getWalletAddress(); // Operations wallet gets business share
 
-    if (winnerWallet && winnerPrize > 0.01) {
-      // Use the new batch payout system (single winner for now, but supports multiple)
-      const payoutResult = await tonTransactions.payRaceWinners([
-        {
-          telegramId: winner.telegramId,
-          walletAddress: winnerWallet,
-          prize: winnerPrize,
-          position: 1
+    // 🎰 USE JACKPOT WALLET FOR ALL PAYOUTS (50/30/20 split)
+    if (winnerWallet && conservationWallet && businessWallet && totalPot > 0.1) {
+      console.log(`💰 Distributing pot from Jackpot Wallet...`);
+      console.log(`   Winner (50%): ${winnerPrize} TON → ${winnerWallet}`);
+      console.log(`   Conservation (30%): ${conservationShare} TON → ${conservationWallet}`);
+      console.log(`   Business (20%): ${businessShare} TON → ${businessWallet}`);
+
+      // Initialize jackpot wallet
+      await jackpotWallet.initialize();
+
+      // Check jackpot balance
+      const jackpotBalance = await jackpotWallet.getBalance();
+      console.log(`   Jackpot Balance: ${jackpotBalance} TON`);
+
+      if (jackpotBalance >= totalPot) {
+        // Use jackpot wallet to distribute
+        const distribution = await jackpotWallet.distributeRacePot(
+          winnerWallet,
+          conservationWallet,
+          businessWallet,
+          totalPot,
+          lobby.id
+        );
+
+        if (distribution.success) {
+          console.log(`✅ All payouts successful from Jackpot!`);
+          
+          await query(`
+            UPDATE ton_races 
+            SET winner_payout_sent = true, winner_payout_tx = $1,
+                conservation_payout_sent = true, conservation_payout_tx = $2
+            WHERE id = $3
+          `, [
+            distribution.winnerResult?.txHash || 'sent',
+            distribution.conservationResult?.txHash || 'sent',
+            lobby.id
+          ]);
+        } else {
+          console.error(`❌ Jackpot distribution failed: ${distribution.error}`);
+          
+          // Fallback: send from operations wallet
+          if (distribution.winnerResult && !distribution.winnerResult.success) {
+            const fallback = await tonWallet.sendTon(winnerWallet, winnerPrize, `🏆 Race Winner!`);
+            if (fallback.success) console.log(`✅ Fallback winner payout successful`);
+          }
         }
-      ]);
-      
-      if (payoutResult.success) {
-        console.log(`💰 Sent ${winnerPrize} TON to ${winner.username} via batch payout`);
-        
-        await query(`
-          UPDATE ton_races SET winner_payout_tx = $1, winner_payout_sent = true WHERE id = $2
-        `, [payoutResult.txHash || 'batch', lobby.id]);
       } else {
-        console.error(`Failed to send prize to winner: ${payoutResult.error}`);
+        console.warn(`⚠️ Jackpot balance (${jackpotBalance}) < pot (${totalPot}) - using operations wallet`);
         
-        // Fallback to legacy tonWallet service
-        const txResult = await tonWallet.sendTon(winnerWallet, winnerPrize, `Duck Duck Jeep Race Winner! 🏆`);
-        if (txResult.success) {
-          console.log(`💰 Fallback: Sent ${winnerPrize} TON via legacy service`);
+        // Fallback to operations wallet
+        const winnerResult = await tonWallet.sendTon(winnerWallet, winnerPrize, `🏆 Race Winner!`);
+        if (winnerResult.success) {
+          console.log(`💰 Sent ${winnerPrize} TON to winner via operations wallet`);
+          await query(`UPDATE ton_races SET winner_payout_sent = true WHERE id = $1`, [lobby.id]);
+        }
+
+        if (conservationWallet) {
+          const consResult = await tonWallet.sendTon(conservationWallet, conservationShare, `🌿 Conservation Fund`);
+          if (consResult.success) {
+            console.log(`🌿 Sent ${conservationShare} TON to conservation`);
+            await query(`UPDATE ton_races SET conservation_payout_sent = true WHERE id = $1`, [lobby.id]);
+          }
         }
       }
     } else if (!winnerWallet) {
       console.log(`Winner ${winner.username} has no wallet connected - prize held in escrow`);
-    }
-
-    // 🦆 SEND CONSERVATION SHARE TO SEPARATE WALLET - FULL TRANSPARENCY
-    const conservationWallet = process.env.CONSERVATION_WALLET_ADDRESS;
-    if (conservationWallet && conservationShare > 0.01) {
-      console.log(`🌿 Sending ${conservationShare} TON to Conservation Wallet: ${conservationWallet}`);
-      
-      const conservationResult = await tonWallet.sendTon(
-        conservationWallet, 
-        conservationShare, 
-        `🦆 Duck Conservation Fund - Race #${lobby.id}`
-      );
-      
-      if (conservationResult.success) {
-        console.log(`✅ Conservation transfer successful: ${conservationShare} TON`);
-        
-        await query(`
-          UPDATE ton_races SET conservation_payout_sent = true, conservation_payout_tx = $1 WHERE id = $2
-        `, [conservationResult.txHash || 'sent', lobby.id]);
-      } else {
-        console.error(`❌ Conservation transfer failed: ${conservationResult.error}`);
-      }
-    } else if (!conservationWallet) {
-      console.warn('⚠️ CONSERVATION_WALLET_ADDRESS not set - conservation share not transferred');
+    } else {
+      console.warn(`⚠️ Missing wallet addresses for payout`);
     }
 
   } catch (error) {

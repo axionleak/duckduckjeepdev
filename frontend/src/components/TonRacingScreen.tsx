@@ -315,7 +315,8 @@ export default function TonRacingScreen({ telegramId, username }: TonRacingScree
             <li>• Pick a stake level - all racers bet the same</li>
             <li>• Minimum 10 players to start (80% must ready up)</li>
             <li>• 30-second tap race - most taps wins!</li>
-            <li>• Winner takes 60% of the pot in TON</li>
+            <li>• Winner takes 50% of the pot in TON</li>
+            <li>• 30% goes to Wildlife Conservation 🦆</li>
             <li>• Top 3 get a Mystery Box 🎁</li>
           </ul>
         </div>
