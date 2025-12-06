@@ -2,13 +2,14 @@
 
 import { Router } from 'express';
 import { getOrCreatePlayer, getPlayer, getPlayerByTelegramId } from '../store/playerStore.js';
+import { query } from '../db/index.js';
 
 const router = Router();
 
 // Get or create player (auth)
 router.post('/auth', async (req, res) => {
   try {
-    const { telegramId, username, referralCode } = req.body;
+    const { telegramId, username, referralCode, isPremium } = req.body;
 
     if (!telegramId) {
       return res.status(400).json({ error: 'telegramId is required' });
@@ -16,7 +17,15 @@ router.post('/auth', async (req, res) => {
 
     const player = await getOrCreatePlayer(telegramId, username, referralCode);
     
-    console.log(`🦆 Auth: ${player.username} (${telegramId}) - ${player.quackBalance} coins`);
+    // Update Telegram premium status if provided
+    if (typeof isPremium === 'boolean') {
+      await query(
+        'UPDATE players SET is_telegram_premium = $1 WHERE telegram_id = $2',
+        [isPremium, String(telegramId)]
+      );
+    }
+    
+    console.log(`🦆 Auth: ${player.username} (${telegramId}) - ${player.quackBalance} coins${isPremium ? ' [TG Premium]' : ''}`);
     
     // Transform database player to API format
     const apiPlayer = {
@@ -44,7 +53,8 @@ router.post('/auth', async (req, res) => {
       referralEarnings: player.referralEarnings,
       createdAt: player.createdAt,
       lastActive: player.lastActive,
-      isPremium: player.premium.active,
+      isPremium: player.premium.active || isPremium,
+      isTelegramPremium: isPremium || false,
       premiumExpires: player.premium.expiresAt,
       boostActive: player.boost.active,
       boostMultiplier: player.boost.multiplier,

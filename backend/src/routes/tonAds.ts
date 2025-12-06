@@ -48,6 +48,30 @@ router.post('/view', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Invalid ad type' });
     }
 
+    // 🔒 CHECK IF USER IS PREMIUM (Telegram Premium or App Premium) - No ads for premium users!
+    const playerResult = await query(
+      `SELECT premium_active, premium_is_lifetime, premium_expires_at, is_telegram_premium 
+       FROM players WHERE telegram_id = $1`,
+      [telegramId]
+    );
+    
+    const player = playerResult.rows[0];
+    if (player) {
+      const now = Date.now();
+      const isPremium = player.is_telegram_premium || 
+                        player.premium_is_lifetime || 
+                        (player.premium_active && player.premium_expires_at && player.premium_expires_at > now);
+      
+      if (isPremium) {
+        return res.json({
+          success: false,
+          error: 'Premium users do not see ads',
+          isPremium: true,
+          quackReward: 0
+        });
+      }
+    }
+
     // Check daily ad limit (prevent abuse)
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
@@ -120,7 +144,7 @@ router.post('/view', async (req: Request, res: Response) => {
     );
 
     // Get updated balance
-    const playerResult = await query(
+    const updatedPlayerResult = await query(
       `SELECT quack_balance FROM players WHERE telegram_id = $1`,
       [telegramId]
     );
@@ -133,7 +157,7 @@ router.post('/view', async (req: Request, res: Response) => {
         wonTon,
         conservationContribution: conservationAmount.toFixed(4),
       },
-      newBalance: parseInt(playerResult.rows[0]?.quack_balance || '0'),
+      newBalance: parseInt(updatedPlayerResult.rows[0]?.quack_balance || '0'),
       message: wonTon 
         ? `🎉 Lucky! You won ${tonReward} TON + ${quackReward} QUACK!`
         : `+${quackReward} QUACK earned!`,

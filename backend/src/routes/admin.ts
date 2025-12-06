@@ -2,6 +2,7 @@
 
 import { Router, Request, Response } from 'express';
 import { query } from '../db/index.js';
+import jackpotWallet from '../services/jackpotWallet.js';
 
 const router = Router();
 
@@ -276,6 +277,138 @@ router.get('/daily-stats', adminAuth, async (req: Request, res: Response) => {
   } catch (error) {
     console.error('Admin daily stats error:', error);
     res.status(500).json({ error: 'Failed to get daily stats' });
+  }
+});
+
+// ============================================
+// PAYOUT MANAGEMENT - Admin review required for failed payouts
+// ============================================
+
+// GET /api/admin/payouts/failed - Get all failed/pending payouts for review
+router.get('/payouts/failed', adminAuth, async (req: Request, res: Response) => {
+  try {
+    const payouts = await jackpotWallet.getFailedPayoutsForReview();
+    
+    // Get jackpot wallet balance
+    const jackpotBalance = await jackpotWallet.getBalance();
+    
+    res.json({
+      success: true,
+      jackpotBalance,
+      payouts: payouts.map(p => ({
+        id: p.id,
+        raceId: p.race_id,
+        telegramId: p.telegram_id,
+        username: p.username,
+        payoutType: p.payout_type,
+        amountTon: parseFloat(p.amount_ton),
+        status: p.status,
+        txHash: p.tx_hash,
+        winnerWallet: p.winner_wallet,
+        createdAt: new Date(parseInt(p.created_at)).toISOString(),
+      })),
+      message: 'Review payouts and approve for retry if needed'
+    });
+  } catch (error) {
+    console.error('Error fetching failed payouts:', error);
+    res.status(500).json({ error: 'Failed to fetch payouts' });
+  }
+});
+
+// POST /api/admin/payouts/:id/approve - Approve a failed payout for retry
+router.post('/payouts/:id/approve', adminAuth, async (req: Request, res: Response) => {
+  try {
+    const payoutId = parseInt(req.params.id);
+    const adminId = req.headers['x-admin-id'] as string;
+    
+    if (!payoutId || isNaN(payoutId)) {
+      return res.status(400).json({ error: 'Invalid payout ID' });
+    }
+    
+    const success = await jackpotWallet.approvePayoutForRetry(payoutId, adminId);
+    
+    if (success) {
+      res.json({
+        success: true,
+        message: `Payout #${payoutId} approved for retry. Will be processed in next cycle.`
+      });
+    } else {
+      res.status(400).json({ error: 'Failed to approve payout' });
+    }
+  } catch (error) {
+    console.error('Error approving payout:', error);
+    res.status(500).json({ error: 'Failed to approve payout' });
+  }
+});
+
+// POST /api/admin/payouts/:id/cancel - Cancel a failed payout (mark as resolved)
+router.post('/payouts/:id/cancel', adminAuth, async (req: Request, res: Response) => {
+  try {
+    const payoutId = parseInt(req.params.id);
+    const adminId = req.headers['x-admin-id'] as string;
+    const { reason } = req.body;
+    
+    if (!payoutId || isNaN(payoutId)) {
+      return res.status(400).json({ error: 'Invalid payout ID' });
+    }
+    
+    await query(
+      `UPDATE ton_race_payouts SET status = 'cancelled' WHERE id = $1`,
+      [payoutId]
+    );
+    
+    console.log(`⚠️ Admin ${adminId} cancelled payout #${payoutId}: ${reason || 'No reason provided'}`);
+    
+    res.json({
+      success: true,
+      message: `Payout #${payoutId} cancelled.`
+    });
+  } catch (error) {
+    console.error('Error cancelling payout:', error);
+    res.status(500).json({ error: 'Failed to cancel payout' });
+  }
+});
+
+// GET /api/admin/payouts/all - Get all payouts with filters
+router.get('/payouts/all', adminAuth, async (req: Request, res: Response) => {
+  try {
+    const { status, limit = 50 } = req.query;
+    
+    let queryStr = `
+      SELECT p.*, pl.ton_wallet_address as winner_wallet, pl.username
+      FROM ton_race_payouts p
+      LEFT JOIN players pl ON p.telegram_id = pl.telegram_id
+    `;
+    
+    const params: any[] = [];
+    if (status) {
+      queryStr += ` WHERE p.status = $1`;
+      params.push(status);
+    }
+    
+    queryStr += ` ORDER BY p.created_at DESC LIMIT ${parseInt(limit as string)}`;
+    
+    const result = await query(queryStr, params);
+    
+    res.json({
+      success: true,
+      payouts: result.rows.map(p => ({
+        id: p.id,
+        raceId: p.race_id,
+        telegramId: p.telegram_id,
+        username: p.username,
+        payoutType: p.payout_type,
+        amountTon: parseFloat(p.amount_ton),
+        status: p.status,
+        txHash: p.tx_hash,
+        winnerWallet: p.winner_wallet,
+        createdAt: new Date(parseInt(p.created_at)).toISOString(),
+        completedAt: p.completed_at ? new Date(parseInt(p.completed_at)).toISOString() : null,
+      }))
+    });
+  } catch (error) {
+    console.error('Error fetching all payouts:', error);
+    res.status(500).json({ error: 'Failed to fetch payouts' });
   }
 });
 

@@ -224,6 +224,21 @@ class JackpotWalletService {
       };
     }
 
+    // 🔒 CRITICAL: Check if payouts already exist for this race to prevent double payouts
+    const existingPayouts = await query(
+      `SELECT id, payout_type, status FROM ton_race_payouts WHERE race_id = $1`,
+      [raceId]
+    );
+
+    if (existingPayouts.rows.length > 0) {
+      console.warn(`⚠️ BLOCKED: Payouts already exist for race ${raceId}. Preventing double payout!`);
+      const completedCount = existingPayouts.rows.filter((p: any) => p.status === 'completed').length;
+      return {
+        success: completedCount === 3,
+        error: `Payouts already initiated for this race (${completedCount}/3 completed)`,
+      };
+    }
+
     // Step 1: Create payout records in database BEFORE sending
     // This ensures we never lose track of what needs to be paid
     const payouts = [
@@ -236,15 +251,34 @@ class JackpotWalletService {
 
     for (const payout of payouts) {
       try {
+        // Use ON CONFLICT to prevent duplicate payout records
         const result = await query(
           `INSERT INTO ton_race_payouts 
            (race_id, telegram_id, amount_ton, payout_type, status, created_at)
            VALUES ($1, $2, $3, $4, $5, $6)
+           ON CONFLICT ON CONSTRAINT unique_race_payout DO NOTHING
            RETURNING id`,
           [raceId, payout.telegramId, payout.amount, payout.type, 'pending', now]
         );
-        payoutIds[payout.type] = result.rows[0].id;
-        console.log(`📝 Created payout record #${payoutIds[payout.type]} for ${payout.type}`);
+        
+        if (result.rows.length > 0) {
+          payoutIds[payout.type] = result.rows[0].id;
+          console.log(`📝 Created payout record #${payoutIds[payout.type]} for ${payout.type}`);
+        } else {
+          // Payout already exists - fetch existing ID
+          const existing = await query(
+            `SELECT id, status FROM ton_race_payouts WHERE race_id = $1 AND payout_type = $2`,
+            [raceId, payout.type]
+          );
+          if (existing.rows.length > 0) {
+            if (existing.rows[0].status === 'completed') {
+              console.log(`✅ Payout for ${payout.type} already completed - skipping`);
+              continue;
+            }
+            payoutIds[payout.type] = existing.rows[0].id;
+            console.log(`📝 Using existing payout record #${payoutIds[payout.type]} for ${payout.type}`);
+          }
+        }
       } catch (e) {
         console.error(`❌ Failed to create payout record for ${payout.type}:`, e);
       }
@@ -381,27 +415,27 @@ class JackpotWalletService {
     console.log(`🔄 Payout #${payoutId} queued for background retry`);
   }
 
-  // Background processor: Check for failed/pending payouts and retry them
-  async processFailedPayouts(): Promise<{ processed: number; succeeded: number; failed: number }> {
+  // Background processor: Only process ADMIN-APPROVED payouts (no auto-retry for safety)
+  // Failed payouts require manual admin approval before retrying
+  async processApprovedPayouts(): Promise<{ processed: number; succeeded: number; failed: number }> {
     let processed = 0, succeeded = 0, failed = 0;
 
     try {
-      // Find payouts that failed or are stuck in pending/processing
-      // For winner payouts, join with players table to get wallet address
-      const failedPayouts = await query(
+      // ONLY process payouts that have been manually approved by admin
+      // Status 'approved_for_retry' is set by admin after reviewing
+      const approvedPayouts = await query(
         `SELECT p.*, pl.ton_wallet_address as winner_wallet
          FROM ton_race_payouts p
          LEFT JOIN players pl ON p.telegram_id = pl.telegram_id
-         WHERE p.status IN ('failed', 'pending', 'processing')
-         AND p.created_at > $1
+         WHERE p.status = 'approved_for_retry'
          ORDER BY p.created_at ASC
          LIMIT 10`,
-        [Date.now() - 24 * 60 * 60 * 1000] // Only process payouts from last 24 hours
+        []
       );
 
-      for (const payout of failedPayouts.rows) {
+      for (const payout of approvedPayouts.rows) {
         processed++;
-        console.log(`🔄 Retrying payout #${payout.id}: ${payout.amount_ton} TON (${payout.payout_type})`);
+        console.log(`🔄 Processing admin-approved payout #${payout.id}: ${payout.amount_ton} TON (${payout.payout_type})`);
 
         // Determine the address based on payout type
         let toAddress = '';
@@ -415,9 +449,13 @@ class JackpotWalletService {
 
         if (!toAddress) {
           console.error(`❌ No address for payout #${payout.id} (type: ${payout.payout_type})`);
+          await this.updatePayoutStatus(payout.id, 'failed_no_address');
           failed++;
           continue;
         }
+
+        // Mark as processing before attempting
+        await this.updatePayoutStatus(payout.id, 'processing');
 
         const result = await this.sendTon(
           toAddress,
@@ -428,26 +466,63 @@ class JackpotWalletService {
         if (result.success) {
           await this.updatePayoutStatus(payout.id, 'completed', result.txHash);
           succeeded++;
-          console.log(`✅ Retry successful for payout #${payout.id}`);
+          console.log(`✅ Payout successful for #${payout.id}`);
         } else {
+          // Mark as failed - requires admin review again
+          await this.updatePayoutStatus(payout.id, 'failed', undefined, result.error);
           failed++;
-          console.log(`❌ Retry failed for payout #${payout.id}: ${result.error}`);
+          console.log(`❌ Payout failed for #${payout.id}: ${result.error}`);
         }
       }
     } catch (e) {
-      console.error('Error processing failed payouts:', e);
+      console.error('Error processing approved payouts:', e);
     }
 
     return { processed, succeeded, failed };
   }
 
+  // Get failed payouts for admin review
+  async getFailedPayoutsForReview(): Promise<any[]> {
+    try {
+      const result = await query(
+        `SELECT p.*, pl.ton_wallet_address as winner_wallet, pl.username
+         FROM ton_race_payouts p
+         LEFT JOIN players pl ON p.telegram_id = pl.telegram_id
+         WHERE p.status IN ('failed', 'failed_no_address', 'pending', 'processing')
+         AND p.created_at > $1
+         ORDER BY p.created_at DESC`,
+        [Date.now() - 7 * 24 * 60 * 60 * 1000] // Last 7 days
+      );
+      return result.rows;
+    } catch (e) {
+      console.error('Error fetching failed payouts:', e);
+      return [];
+    }
+  }
+
+  // Admin approves a failed payout for retry
+  async approvePayoutForRetry(payoutId: number, adminId: string): Promise<boolean> {
+    try {
+      await query(
+        `UPDATE ton_race_payouts SET status = 'approved_for_retry' WHERE id = $1 AND status IN ('failed', 'failed_no_address')`,
+        [payoutId]
+      );
+      console.log(`✅ Admin ${adminId} approved payout #${payoutId} for retry`);
+      return true;
+    } catch (e) {
+      console.error('Error approving payout:', e);
+      return false;
+    }
+  }
+
   // Start background payout processor (runs every 60 seconds)
+  // Only processes ADMIN-APPROVED payouts - no auto-retry for safety
   startBackgroundProcessor(): void {
-    console.log('🔄 Starting background payout processor (every 60s)');
+    console.log('🔄 Starting background payout processor (every 60s) - ADMIN APPROVAL REQUIRED for retries');
     
     setInterval(async () => {
       try {
-        const result = await this.processFailedPayouts();
+        const result = await this.processApprovedPayouts();
         if (result.processed > 0) {
           console.log(`🔄 Background processor: ${result.processed} processed, ${result.succeeded} succeeded, ${result.failed} failed`);
         }

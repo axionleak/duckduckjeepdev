@@ -62,6 +62,19 @@ async function initDatabase() {
         BEGIN ALTER TABLE players ADD COLUMN unlocked_tracks TEXT[] DEFAULT ARRAY['moab']; EXCEPTION WHEN duplicate_column THEN NULL; END;
         BEGIN ALTER TABLE players ADD COLUMN duck_data JSONB DEFAULT '{}'; EXCEPTION WHEN duplicate_column THEN NULL; END;
         BEGIN ALTER TABLE players ADD COLUMN jeep_data JSONB DEFAULT '{"engineLevel":1,"suspensionLevel":1,"tiresLevel":1,"armorLevel":1}'; EXCEPTION WHEN duplicate_column THEN NULL; END;
+        BEGIN ALTER TABLE players ADD COLUMN is_telegram_premium BOOLEAN DEFAULT false; EXCEPTION WHEN duplicate_column THEN NULL; END;
+      END $$;
+    `);
+        // Add unique constraint for race payouts to prevent double payouts
+        await client.query(`
+      DO $$ 
+      BEGIN 
+        BEGIN 
+          ALTER TABLE ton_race_payouts ADD CONSTRAINT unique_race_payout UNIQUE (race_id, payout_type); 
+        EXCEPTION 
+          WHEN duplicate_table THEN NULL;
+          WHEN duplicate_object THEN NULL;
+        END;
       END $$;
     `);
         // Create purchases table
