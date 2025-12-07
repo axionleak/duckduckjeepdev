@@ -9,24 +9,34 @@ import tonWallet from '../services/tonWallet.js';
 import tonTransactions from '../services/tonTransactions.js';
 import jackpotWallet from '../services/jackpotWallet.js';
 import { requireTelegramAuth, getTelegramId, AuthenticatedRequest } from '../middleware/telegramAuth.js';
+import {
+  RACE_MIN_PLAYERS,
+  RACE_MAX_PLAYERS,
+  RACE_READY_THRESHOLD,
+  RACE_COUNTDOWN_SECONDS,
+  RACE_DURATION_SECONDS,
+  RACE_ENTRY_TIERS,
+  RACE_JOIN_COOLDOWN_MS,
+  TAP_COOLDOWN_MS,
+  MAX_TAPS_PER_SECOND,
+  MAX_TAPS_PER_RACE,
+  MAX_TAPS_PER_REQUEST,
+  WINNER_PERCENTAGE,
+  CONSERVATION_PERCENTAGE,
+  BUSINESS_PERCENTAGE,
+} from '../config/gameConfig.js';
 
 const router = Router();
 
-// Race configuration
-const MIN_PLAYERS = 10;
-const MAX_PLAYERS = 50;
-const READY_THRESHOLD = 80; // 80% must be ready
-const MIN_READY_PLAYERS = 8; // Or at least 8 ready
-const COUNTDOWN_SECONDS = 10;
-const RACE_DURATION_SECONDS = 30;
+// Race configuration from centralized gameConfig.ts
+const MIN_PLAYERS = RACE_MIN_PLAYERS;
+const MAX_PLAYERS = RACE_MAX_PLAYERS;
+const READY_THRESHOLD = RACE_READY_THRESHOLD;
+const MIN_READY_PLAYERS = Math.ceil(MIN_PLAYERS * 0.8); // 80% of min
+const COUNTDOWN_SECONDS = RACE_COUNTDOWN_SECONDS;
 
-// Entry fee tiers (in TON)
-const ENTRY_TIERS = [0.1, 0.5, 1, 2, 5];
-
-// Prize distribution - 50/30/20 split
-const WINNER_PERCENTAGE = 50;
-const CONSERVATION_PERCENTAGE = 30;
-const BUSINESS_PERCENTAGE = 20;
+// Entry fee tiers (in TON) from config
+const ENTRY_TIERS = RACE_ENTRY_TIERS;
 
 // Active race lobbies (in-memory, keyed by entry fee)
 interface RaceLobby {
@@ -72,10 +82,7 @@ const JOIN_COOLDOWN_MS = 5000; // 5 seconds between join attempts
 // 🔒 TAP ANTI-CHEAT: Rate limiting and max caps
 const lastTapTime: Map<string, number> = new Map();
 const tapCountThisSecond: Map<string, { count: number; timestamp: number }> = new Map();
-const TAP_COOLDOWN_MS = 50; // Min 50ms between tap requests (20 req/sec max)
-const MAX_TAPS_PER_SECOND = 15; // Humanly possible: ~10-12 taps/sec, allow 15 for latency
-const MAX_TAPS_PER_RACE = 500; // 30 sec race × ~15 taps/sec = 450, cap at 500
-const MAX_TAPS_PER_REQUEST = 10; // Reduced from 20 to 10
+// Constants imported from gameConfig.ts: TAP_COOLDOWN_MS, MAX_TAPS_PER_SECOND, MAX_TAPS_PER_RACE, MAX_TAPS_PER_REQUEST
 
 // 🔒 HELPER: Check if txHash has been used (checks DB if not in cache)
 async function isTxHashUsed(txHash: string): Promise<boolean> {
@@ -387,6 +394,7 @@ router.post('/verify-payment', async (req: Request, res: Response) => {
 // POST /api/ton-racing/join
 // Join a race lobby (requires TON payment verification)
 // 🔒 PROTECTED: Telegram auth, one race at a time, no tx reuse, rate limited
+// 🔒 REQUIRES: Wallet connected for payout eligibility
 // ============================================
 router.post('/join', requireTelegramAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -396,6 +404,23 @@ router.post('/join', requireTelegramAuth, async (req: AuthenticatedRequest, res:
 
     if (!telegramIdStr || !entryFeeTon) {
       return res.status(400).json({ error: 'Missing required fields' });
+    }
+
+    // ============================================
+    // 🔒 REQUIRE WALLET TO BE CONNECTED
+    // User must have a TON wallet to receive winnings
+    // ============================================
+    const walletCheck = await query(`
+      SELECT ton_wallet_address FROM players WHERE telegram_id = $1
+    `, [telegramIdStr]);
+    
+    const hasWallet = walletCheck.rows[0]?.ton_wallet_address;
+    if (!hasWallet) {
+      return res.status(400).json({ 
+        error: 'Wallet required',
+        message: 'Please connect your TON wallet first to receive potential winnings!',
+        code: 'WALLET_REQUIRED'
+      });
     }
 
     // 🔒 RATE LIMITING: Prevent spam join attempts

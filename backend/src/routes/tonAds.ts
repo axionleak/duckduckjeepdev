@@ -5,22 +5,27 @@
 import express, { Request, Response } from 'express';
 import { query } from '../db';
 import { Address, toNano, fromNano } from '@ton/ton';
+import {
+  AD_REWARDS as AD_REWARDS_CONFIG,
+  MAX_DAILY_ADS,
+  AD_CONSERVATION_SHARE,
+} from '../config/gameConfig.js';
 
 const router = express.Router();
 
-// Ad reward tiers (in $QUACK and potential TON rewards)
+// Ad reward tiers - using centralized config
 const AD_REWARDS = {
-  video: { quack: 500, tonChance: 0.05 }, // 5% chance of TON reward
-  banner_click: { quack: 50, tonChance: 0 },
-  interstitial: { quack: 200, tonChance: 0.02 }, // 2% chance
-  rewarded_video: { quack: 1000, tonChance: 0.10 }, // 10% chance for full watch
+  video: { quack: AD_REWARDS_CONFIG.video, tonChance: 0.05 }, // 5% chance of TON reward
+  banner_click: { quack: AD_REWARDS_CONFIG.banner, tonChance: 0 },
+  interstitial: { quack: AD_REWARDS_CONFIG.interstitial, tonChance: 0.02 }, // 2% chance
+  rewarded_video: { quack: AD_REWARDS_CONFIG.rewarded_video, tonChance: 0.10 }, // 10% chance for full watch
 };
 
 // TON micro-rewards for lucky users (from ad revenue pool)
 const TON_MICRO_REWARDS = [0.01, 0.02, 0.05, 0.1]; // Small TON amounts
 
-// Conservation share from ad revenue
-const CONSERVATION_AD_SHARE = 0.10; // 10% of ad revenue to conservation
+// Conservation share from ad revenue - using centralized config
+const CONSERVATION_AD_SHARE = AD_CONSERVATION_SHARE;
 
 interface AdView {
   telegramId: string;
@@ -82,8 +87,7 @@ router.post('/view', async (req: Request, res: Response) => {
       [telegramId, todayStart.getTime()]
     );
     
-    const maxDailyAds = 20; // Limit ads per day
-    if (parseInt(dailyCount.rows[0]?.count || '0') >= maxDailyAds) {
+    if (parseInt(dailyCount.rows[0]?.count || '0') >= MAX_DAILY_ADS) {
       return res.json({
         success: false,
         error: 'Daily ad limit reached',
@@ -210,7 +214,6 @@ router.get('/stats/:telegramId', async (req: Request, res: Response) => {
 
     const stats = statsResult.rows[0] || {};
     const todayCount = parseInt(todayResult.rows[0]?.count || '0');
-    const maxDailyAds = 20;
 
     res.json({
       success: true,
@@ -222,8 +225,8 @@ router.get('/stats/:telegramId', async (req: Request, res: Response) => {
         conservationContribution: parseFloat(conservationResult.rows[0]?.total || '0'),
         today: {
           viewed: todayCount,
-          remaining: Math.max(0, maxDailyAds - todayCount),
-          maxDaily: maxDailyAds
+          remaining: Math.max(0, MAX_DAILY_ADS - todayCount),
+          maxDaily: MAX_DAILY_ADS
         }
       }
     });

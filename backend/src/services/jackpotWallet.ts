@@ -10,6 +10,13 @@
 import { TonClient, WalletContractV4, internal, toNano, fromNano } from '@ton/ton';
 import { mnemonicToPrivateKey } from '@ton/crypto';
 import { query } from '../db/index.js';
+import {
+  WINNER_PERCENTAGE,
+  CONSERVATION_PERCENTAGE,
+  BUSINESS_PERCENTAGE,
+  PAYOUT_BASE_RETRY_DELAY_MS,
+  PAYOUT_MAX_RETRY_DELAY_MS,
+} from '../config/gameConfig.js';
 
 const TON_MAINNET = 'https://toncenter.com/api/v2/jsonRPC';
 const TON_TESTNET = 'https://testnet.toncenter.com/api/v2/jsonRPC';
@@ -18,10 +25,9 @@ const IS_MAINNET = process.env.TON_NETWORK === 'mainnet';
 const TON_ENDPOINT = IS_MAINNET ? TON_MAINNET : TON_TESTNET;
 const TON_API_KEY = process.env.TON_API_KEY || '';
 
-// Retry configuration
+// Retry configuration - uses centralized config values
 const MAX_RETRIES = 5;
-const BASE_RETRY_DELAY_MS = 5000; // 5 seconds
-const MAX_RETRY_DELAY_MS = 300000; // 5 minutes
+// Using imported: PAYOUT_BASE_RETRY_DELAY_MS, PAYOUT_MAX_RETRY_DELAY_MS from gameConfig
 
 interface TransferResult {
   success: boolean;
@@ -203,15 +209,15 @@ class JackpotWalletService {
     businessResult?: TransferResult;
     error?: string;
   }> {
-    const winnerAmount = totalPot * 0.50;
-    const conservationAmount = totalPot * 0.30;
-    const businessAmount = totalPot * 0.20;
+    const winnerAmount = totalPot * (WINNER_PERCENTAGE / 100);
+    const conservationAmount = totalPot * (CONSERVATION_PERCENTAGE / 100);
+    const businessAmount = totalPot * (BUSINESS_PERCENTAGE / 100);
     const now = Date.now();
 
     console.log(`🏆 Distributing race ${raceId} pot: ${totalPot} TON`);
-    console.log(`   Winner (50%): ${winnerAmount} TON → ${winnerAddress}`);
-    console.log(`   Conservation (30%): ${conservationAmount} TON → ${conservationAddress}`);
-    console.log(`   Business (20%): ${businessAmount} TON → ${businessAddress}`);
+    console.log(`   Winner (${WINNER_PERCENTAGE}%): ${winnerAmount} TON → ${winnerAddress}`);
+    console.log(`   Conservation (${CONSERVATION_PERCENTAGE}%): ${conservationAmount} TON → ${conservationAddress}`);
+    console.log(`   Business (${BUSINESS_PERCENTAGE}%): ${businessAmount} TON → ${businessAddress}`);
 
     // Check if we have enough balance
     const balance = await this.getBalance();
@@ -353,7 +359,7 @@ class JackpotWalletService {
       
       // Wait before retrying (exponential backoff)
       if (attempt < maxImmediateRetries) {
-        const delay = Math.min(BASE_RETRY_DELAY_MS * Math.pow(2, attempt - 1), MAX_RETRY_DELAY_MS);
+        const delay = Math.min(PAYOUT_BASE_RETRY_DELAY_MS * Math.pow(2, attempt - 1), PAYOUT_MAX_RETRY_DELAY_MS);
         console.log(`⏳ Waiting ${delay / 1000}s before retry...`);
         await new Promise(resolve => setTimeout(resolve, delay));
       }

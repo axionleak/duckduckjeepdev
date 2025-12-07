@@ -5,11 +5,6 @@ const express_1 = require("express");
 const index_js_1 = require("../bot/index.js");
 const index_js_2 = require("../db/index.js");
 const router = (0, express_1.Router)();
-// ============================================
-// REVENUE SPLIT - 10% goes to Duck Conservation Fund! 🦆
-// ============================================
-const CONSERVATION_FUND_PERCENT = 0.10; // 10% of all proceeds
-const STARS_TO_USD_RATE = 0.013; // Approximate USD value per Star
 const SHOP_ITEMS = [
     // Coin Packages
     {

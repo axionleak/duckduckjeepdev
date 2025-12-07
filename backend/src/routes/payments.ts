@@ -3,14 +3,14 @@
 import { Router, Request, Response } from 'express';
 import { createInvoiceLink } from '../bot/index.js';
 import { query } from '../db/index.js';
+import { CONSERVATION_FUND_PERCENT, STAR_USD_VALUE } from '../config/gameConfig.js';
 
 const router = Router();
 
 // ============================================
 // REVENUE SPLIT - 10% goes to Duck Conservation Fund! 🦆
+// Using centralized config from gameConfig.ts
 // ============================================
-const CONSERVATION_FUND_PERCENT = 0.10; // 10% of all proceeds
-const STARS_TO_USD_RATE = 0.013; // Approximate USD value per Star
 
 // ============================================
 // SHOP ITEMS - Stars Prices

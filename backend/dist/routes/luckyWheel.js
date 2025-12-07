@@ -40,19 +40,14 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
 const index_js_1 = require("../db/index.js");
 const tonWallet_js_1 = __importStar(require("../services/tonWallet.js"));
+const gameConfig_js_1 = require("../config/gameConfig.js");
 const router = (0, express_1.Router)();
-// Lottery configuration
-const MIN_PLAYERS = 50;
-const READY_THRESHOLD = 80; // 80% of players must be ready to start countdown
-const COUNTDOWN_SECONDS = 60; // 60 second countdown before spin
-const MIN_READY_PLAYERS = 40; // Or at least 40 ready players
-const SPIN_COST_STARS = 10; // 10 Telegram Stars per entry
-// 50/30/20 Prize Split (same as TON Racing)
-// After Telegram's 30% cut, we have 70% of original
-// From that 70%: Winner 50%, Conservation 30%, Business 20%
-const WINNER_PERCENTAGE = 50;
-const CONSERVATION_PERCENTAGE = 30;
-const BUSINESS_PERCENTAGE = 20;
+// Lottery configuration from centralized gameConfig.ts
+const MIN_PLAYERS = gameConfig_js_1.LOTTERY_MIN_PLAYERS;
+const READY_THRESHOLD = gameConfig_js_1.LOTTERY_READY_THRESHOLD;
+const COUNTDOWN_SECONDS = gameConfig_js_1.LOTTERY_COUNTDOWN_SECONDS;
+const MIN_READY_PLAYERS = gameConfig_js_1.LOTTERY_MIN_READY_PLAYERS;
+const SPIN_COST_STARS = gameConfig_js_1.LOTTERY_ENTRY_COST_STARS;
 // ============================================
 // GET /api/lucky-wheel/status/:telegramId
 // Get current lottery round status
@@ -125,7 +120,7 @@ router.get('/status/:telegramId', async (req, res) => {
     `, [telegramId]);
         const totalEntries = parseInt(currentRound.total_entries) || 0;
         const poolAmount = parseInt(currentRound.pool_amount) || 0;
-        const potentialWinnings = Math.floor(poolAmount * (WINNER_PERCENTAGE / 100));
+        const potentialWinnings = Math.floor(poolAmount * (gameConfig_js_1.WINNER_PERCENTAGE / 100));
         const entriesNeeded = Math.max(0, MIN_PLAYERS - totalEntries);
         const readyCount = parseInt(currentRound.ready_count) || 0;
         // Calculate ready percentage and countdown status
@@ -150,7 +145,7 @@ router.get('/status/:telegramId', async (req, res) => {
                 isReady: totalEntries >= MIN_PLAYERS,
                 minPlayers: MIN_PLAYERS,
                 spinCost: SPIN_COST_STARS,
-                winnerPercentage: WINNER_PERCENTAGE,
+                winnerPercentage: gameConfig_js_1.WINNER_PERCENTAGE,
                 // New ready/countdown fields
                 readyCount,
                 readyPercentage: readyPercentage.toFixed(1),
@@ -199,13 +194,27 @@ router.get('/status/:telegramId', async (req, res) => {
 router.get('/price', async (req, res) => {
     try {
         const priceData = await (0, tonWallet_js_1.getTonPrice)();
+        // If price fetch fails, return error
+        if (!priceData) {
+            return res.status(503).json({
+                error: 'Unable to fetch TON price from TONAPI',
+                message: 'Price data temporarily unavailable. Please try again.'
+            });
+        }
         // Calculate example conversions
         const example100Stars = await (0, tonWallet_js_1.convertStarsToTon)(100);
         const example1000Stars = await (0, tonWallet_js_1.convertStarsToTon)(1000);
+        // Handle null conversions
+        if (!example100Stars || !example1000Stars) {
+            return res.status(503).json({
+                error: 'Unable to calculate conversion',
+                message: 'Price data temporarily unavailable. Please try again.'
+            });
+        }
         res.json({
             tonPrice: priceData.tonUsdPrice,
             source: priceData.source,
-            starUsdValue: tonWallet_js_1.STAR_USD_VALUE,
+            starUsdValue: gameConfig_js_1.STAR_USD_VALUE,
             examples: {
                 stars100: {
                     stars: 100,
@@ -218,7 +227,7 @@ router.get('/price', async (req, res) => {
                     ton: example1000Stars.tonAmount,
                 },
             },
-            message: `1⭐ = $${tonWallet_js_1.STAR_USD_VALUE} | 1 TON = $${priceData.tonUsdPrice.toFixed(2)}`,
+            message: `1⭐ = $${gameConfig_js_1.STAR_USD_VALUE} | 1 TON = $${priceData.tonUsdPrice.toFixed(2)}`,
         });
     }
     catch (error) {
@@ -229,6 +238,7 @@ router.get('/price', async (req, res) => {
 // ============================================
 // POST /api/lucky-wheel/create-invoice
 // Create a Stars payment invoice for lottery entries
+// REQUIRES wallet to be connected for payout eligibility
 // ============================================
 router.post('/create-invoice', async (req, res) => {
     try {
@@ -238,6 +248,21 @@ router.post('/create-invoice', async (req, res) => {
         }
         if (entries < 1 || entries > 10) {
             return res.status(400).json({ error: 'Entries must be between 1 and 10' });
+        }
+        // ============================================
+        // REQUIRE WALLET TO BE CONNECTED
+        // User must have a TON wallet to receive winnings
+        // ============================================
+        const walletCheck = await (0, index_js_1.query)(`
+      SELECT ton_wallet_address FROM players WHERE telegram_id = $1
+    `, [telegramId]);
+        const hasWallet = walletCheck.rows[0]?.ton_wallet_address;
+        if (!hasWallet) {
+            return res.status(400).json({
+                error: 'Wallet required',
+                message: 'Please connect your TON wallet first to receive potential winnings!',
+                code: 'WALLET_REQUIRED'
+            });
         }
         const totalCost = SPIN_COST_STARS * entries;
         const invoiceId = `lottery_${telegramId}_${entries}_${Date.now()}`;
@@ -350,7 +375,7 @@ router.post('/enter', async (req, res) => {
             round: {
                 totalEntries,
                 poolAmount,
-                potentialWinnings: Math.floor(poolAmount * (WINNER_PERCENTAGE / 100)),
+                potentialWinnings: Math.floor(poolAmount * (gameConfig_js_1.WINNER_PERCENTAGE / 100)),
                 isReady: totalEntries >= MIN_PLAYERS,
             },
         });
@@ -512,8 +537,8 @@ async function triggerDraw(roundId) {
     const winnerId = weightedPool[winnerIndex];
     // Calculate winnings (50/30/20 split)
     const poolAmount = parseInt(round.pool_amount);
-    const winnerAmount = Math.floor(poolAmount * (WINNER_PERCENTAGE / 100));
-    const conservationAmount = Math.floor(poolAmount * (CONSERVATION_PERCENTAGE / 100));
+    const winnerAmount = Math.floor(poolAmount * (gameConfig_js_1.WINNER_PERCENTAGE / 100));
+    const conservationAmount = Math.floor(poolAmount * (gameConfig_js_1.CONSERVATION_PERCENTAGE / 100));
     const businessAmount = poolAmount - winnerAmount - conservationAmount;
     // Update round as completed
     await (0, index_js_1.query)(`
@@ -573,7 +598,7 @@ async function triggerDraw(roundId) {
                 tonPayout.txHash = result.txHash || null;
                 tonPayout.tonAmount = result.amount || null;
                 console.log(`💰 INSTANT PAYOUT: Sent ${result.amount} TON to ${winnerWallet}`);
-                // Record the payout
+                // Record the COMPLETED payout
                 await (0, index_js_1.query)(`
           INSERT INTO payouts (telegram_id, amount_stars, ton_wallet_address, status, payout_type, created_at)
           VALUES ($1, $2, $3, 'completed', 'lottery', $4)
@@ -582,16 +607,38 @@ async function triggerDraw(roundId) {
             else {
                 tonPayout.error = result.error || 'Unknown error';
                 console.error(`❌ Payout failed: ${result.error}`);
+                // ============================================
+                // QUEUE FOR AUTO-RETRY: Create pending payout
+                // The auto-retry system will pick this up
+                // ============================================
+                await (0, index_js_1.query)(`
+          INSERT INTO payouts (telegram_id, amount_stars, ton_wallet_address, status, payout_type, error_message, round_id, created_at)
+          VALUES ($1, $2, $3, 'pending', 'lottery', $4, $5, $6)
+        `, [winnerId, starsWon, winnerWallet, result.error, roundId, Date.now()]);
+                console.log(`📋 Payout queued for auto-retry: ${starsWon} stars to ${winnerWallet}`);
             }
         }
         catch (e) {
             tonPayout.error = e.message;
             console.error(`❌ Payout exception:`, e);
+            // Queue for retry even on exception
+            const starsWon = Math.floor(winnerAmount / 100);
+            await (0, index_js_1.query)(`
+        INSERT INTO payouts (telegram_id, amount_stars, ton_wallet_address, status, payout_type, error_message, round_id, created_at)
+        VALUES ($1, $2, $3, 'pending', 'lottery', $4, $5, $6)
+      `, [winnerId, starsWon, winnerWallet, e.message, roundId, Date.now()]);
+            console.log(`📋 Payout queued for auto-retry after exception`);
         }
     }
     else if (!winnerWallet) {
         tonPayout.error = 'Winner has no wallet connected';
-        console.log(`⚠️ Winner ${winnerId} has no TON wallet - payout pending`);
+        console.log(`⚠️ Winner ${winnerId} has no TON wallet - THIS SHOULD NOT HAPPEN (wallet required to enter)`);
+        // Still queue it - they might add wallet later
+        const starsWon = Math.floor(winnerAmount / 100);
+        await (0, index_js_1.query)(`
+      INSERT INTO payouts (telegram_id, amount_stars, ton_wallet_address, status, payout_type, error_message, round_id, created_at)
+      VALUES ($1, $2, $3, 'pending', 'lottery', $4, $5, $6)
+    `, [winnerId, starsWon, null, 'No wallet connected', roundId, Date.now()]);
     }
     // Create new round
     await (0, index_js_1.query)(`

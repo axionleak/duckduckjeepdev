@@ -18,94 +18,119 @@ const TON_API_KEY = process.env.TON_API_KEY || '';
 // 1 Star = $0.02 USD (fixed by Telegram)
 const STAR_USD_VALUE = 0.02;
 
-// Fallback TON/USD rate if API fails (update periodically)
-const FALLBACK_TON_USD_RATE = parseFloat(process.env.FALLBACK_TON_USD_RATE || '6.00');
-
 // Network transaction fee (deducted from winner's payout)
 // ~0.005-0.01 TON for simple transfer, we use 0.01 to be safe
 const NETWORK_FEE_TON = 0.01;
+
+// Maximum retries for price fetch before failing
+const MAX_PRICE_RETRIES = 3;
+const RETRY_DELAY_MS = 2000; // 2 seconds between retries
 
 // Price cache to avoid hitting API rate limits
 interface PriceCache {
   tonUsdPrice: number;
   fetchedAt: number;
-  source: 'tonapi' | 'fallback';
+  source: 'tonapi';
 }
 
 let priceCache: PriceCache | null = null;
 const CACHE_DURATION_MS = 60 * 1000; // Cache for 60 seconds
 
 // Fetch live TON/USD price from TONAPI (official TON ecosystem API)
-async function fetchTonPrice(): Promise<PriceCache> {
-  // Return cached price if still valid
-  if (priceCache && Date.now() - priceCache.fetchedAt < CACHE_DURATION_MS) {
+// Returns null if price cannot be fetched - DO NOT PAYOUT without valid price
+async function fetchTonPrice(forceRefresh: boolean = false): Promise<PriceCache | null> {
+  // Return cached price if still valid (unless force refresh requested)
+  if (!forceRefresh && priceCache && Date.now() - priceCache.fetchedAt < CACHE_DURATION_MS) {
     return priceCache;
   }
 
-  try {
-    // TONAPI - official TON ecosystem price API (free tier available)
-    // Endpoint: GET /v2/rates?tokens=ton&currencies=usd
-    const response = await fetch(
-      'https://tonapi.io/v2/rates?tokens=ton&currencies=usd',
-      { 
-        headers: { 'Accept': 'application/json' },
-        signal: AbortSignal.timeout(5000) // 5 second timeout
+  // Try multiple times before giving up
+  for (let attempt = 1; attempt <= MAX_PRICE_RETRIES; attempt++) {
+    try {
+      console.log(`📈 Fetching TON price (attempt ${attempt}/${MAX_PRICE_RETRIES})${forceRefresh ? ' [FRESH FOR PAYOUT]' : ''}...`);
+      
+      // TONAPI - official TON ecosystem price API (free tier available)
+      // Endpoint: GET /v2/rates?tokens=ton&currencies=usd
+      const response = await fetch(
+        'https://tonapi.io/v2/rates?tokens=ton&currencies=usd',
+        { 
+          headers: { 'Accept': 'application/json' },
+          signal: AbortSignal.timeout(5000) // 5 second timeout
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error(`TONAPI error: ${response.status}`);
       }
-    );
 
-    if (!response.ok) {
-      throw new Error(`TONAPI error: ${response.status}`);
-    }
+      const data = await response.json() as { rates?: { TON?: { prices?: { USD?: number } } } };
+      // TONAPI response format: { rates: { TON: { prices: { USD: 6.12 } } } }
+      const tonPrice = data?.rates?.TON?.prices?.USD;
 
-    const data = await response.json() as { rates?: { TON?: { prices?: { USD?: number } } } };
-    // TONAPI response format: { rates: { TON: { prices: { USD: 6.12 } } } }
-    const tonPrice = data?.rates?.TON?.prices?.USD;
+      if (!tonPrice || typeof tonPrice !== 'number' || tonPrice <= 0) {
+        throw new Error('Invalid price data from TONAPI');
+      }
 
-    if (!tonPrice || typeof tonPrice !== 'number' || tonPrice <= 0) {
-      throw new Error('Invalid price data from TONAPI');
-    }
+      priceCache = {
+        tonUsdPrice: tonPrice,
+        fetchedAt: Date.now(),
+        source: 'tonapi'
+      };
 
-    priceCache = {
-      tonUsdPrice: tonPrice,
-      fetchedAt: Date.now(),
-      source: 'tonapi'
-    };
-
-    console.log(`📈 TON price updated: $${tonPrice.toFixed(2)} USD (TONAPI)`);
-    return priceCache;
-
-  } catch (error: any) {
-    console.error('⚠️ Failed to fetch TON price from TONAPI:', error.message);
-    
-    // Use cached price if available (even if stale)
-    if (priceCache) {
-      console.log(`   Using stale cache: $${priceCache.tonUsdPrice.toFixed(2)} USD`);
+      console.log(`✅ TON price: $${tonPrice.toFixed(4)} USD (TONAPI)${forceRefresh ? ' [FRESH]' : ''}`);
       return priceCache;
-    }
 
-    // Fall back to environment variable / hardcoded rate
-    priceCache = {
-      tonUsdPrice: FALLBACK_TON_USD_RATE,
-      fetchedAt: Date.now(),
-      source: 'fallback'
-    };
-    
-    console.log(`   Using fallback: $${FALLBACK_TON_USD_RATE.toFixed(2)} USD`);
+    } catch (error: any) {
+      console.error(`⚠️ Attempt ${attempt} failed:`, error.message);
+      
+      if (attempt < MAX_PRICE_RETRIES) {
+        console.log(`   Retrying in ${RETRY_DELAY_MS / 1000} seconds...`);
+        await new Promise(resolve => setTimeout(resolve, RETRY_DELAY_MS));
+      }
+    }
+  }
+
+  // All retries failed - for payouts we NEVER use stale cache (forceRefresh=true)
+  if (forceRefresh) {
+    console.error('❌ CRITICAL: Cannot fetch fresh TON price for payout - BLOCKING TRANSACTION');
+    return null;
+  }
+
+  // For non-payout requests, stale cache within 5 min is acceptable
+  if (priceCache && Date.now() - priceCache.fetchedAt < 5 * 60 * 1000) {
+    console.log(`⚠️ Using stale cache (${Math.round((Date.now() - priceCache.fetchedAt) / 1000)}s old): $${priceCache.tonUsdPrice.toFixed(2)} USD`);
     return priceCache;
   }
+
+  // NO FALLBACK - return null to prevent payout with wrong price
+  console.error('❌ CRITICAL: Cannot fetch TON price - payout will be blocked');
+  return null;
+}
+
+// Fetch FRESH price for payouts - never uses cache
+// This ensures we pay the exact current market rate
+async function fetchFreshTonPriceForPayout(): Promise<PriceCache | null> {
+  return fetchTonPrice(true);
 }
 
 // Convert Stars to TON using live price
 // Winner pays the network fee (deducted from their winnings)
-async function starsToTonLive(stars: number): Promise<{ 
+// Returns null if price cannot be fetched - BLOCKS PAYOUT
+async function starsToTonLive(stars: number, forPayout: boolean = false): Promise<{ 
   tonAmount: number; 
   tonAmountAfterFee: number;
   networkFee: number;
   usdValue: number; 
   tonPrice: number; 
   source: string 
-}> {
-  const price = await fetchTonPrice();
+} | null> {
+  // For payouts, ALWAYS fetch fresh price
+  const price = forPayout ? await fetchFreshTonPriceForPayout() : await fetchTonPrice();
+  
+  // If we can't get the price, return null - DO NOT PAYOUT
+  if (!price) {
+    return null;
+  }
   
   // Stars have fixed USD value ($0.02 each)
   const usdValue = stars * STAR_USD_VALUE;
@@ -218,16 +243,9 @@ class TonWalletService {
     return this.wallet!.address.toString();
   }
 
-  // Convert Stars to TON amount using LIVE price
-  // @deprecated - use starsToTonWithPrice() for accurate conversion
-  starsToTon(stars: number): number {
-    // Synchronous fallback - use async version for accurate pricing
-    const fallbackRate = STAR_USD_VALUE / FALLBACK_TON_USD_RATE;
-    return stars * fallbackRate;
-  }
-
   // Convert Stars to TON with live price (async)
-  // Returns both gross amount and net amount after network fee
+  // For display/estimates - uses cached price
+  // Returns null if price cannot be fetched - BLOCKS PAYOUT
   async starsToTonWithPrice(stars: number): Promise<{ 
     tonAmount: number; 
     tonAmountAfterFee: number;
@@ -235,8 +253,21 @@ class TonWalletService {
     usdValue: number; 
     tonPrice: number; 
     source: string 
-  }> {
-    return starsToTonLive(stars);
+  } | null> {
+    return starsToTonLive(stars, false); // Use cache for display
+  }
+
+  // Convert Stars to TON with FRESH price (for actual payouts)
+  // ALWAYS fetches new price from TONAPI - never uses cache
+  async starsToTonFreshForPayout(stars: number): Promise<{ 
+    tonAmount: number; 
+    tonAmountAfterFee: number;
+    networkFee: number;
+    usdValue: number; 
+    tonPrice: number; 
+    source: string 
+  } | null> {
+    return starsToTonLive(stars, true); // Force fresh price for payout
   }
 
   // Send TON to a recipient
@@ -312,23 +343,40 @@ class TonWalletService {
     }
   }
 
-  // Send lottery winnings (converts Stars to TON with LIVE price)
+  // Send lottery winnings (converts Stars to TON with FRESH LIVE price)
   // Winner pays the network fee (~0.01 TON) - deducted from their winnings
+  // BLOCKS PAYOUT if price cannot be fetched - protects the business
+  // ALWAYS fetches fresh price from TONAPI at payout time
   async sendLotteryWinnings(
     toAddress: string,
     starsAmount: number,
     roundId: number
   ): Promise<TransferResult> {
-    // Get live price conversion (with fee already deducted)
-    const conversion = await this.starsToTonWithPrice(starsAmount);
+    // Get FRESH price conversion (never cached) - this is real money!
+    console.log(`💰 PAYOUT: Fetching FRESH TON price for Round #${roundId}...`);
+    const conversion = await this.starsToTonFreshForPayout(starsAmount);
     
-    const comment = `🎰 Duck Lottery #${roundId} - Won ${starsAmount}⭐ ($${conversion.usdValue.toFixed(2)}) = ${conversion.tonAmountAfterFee.toFixed(4)} TON (after ${conversion.networkFee} TON network fee)`;
+    // CRITICAL: If we can't get a valid price, DO NOT PAYOUT
+    // This protects the business from sending wrong amounts
+    if (!conversion) {
+      console.error('❌ PAYOUT BLOCKED: Cannot fetch fresh TON price from TONAPI');
+      console.error('   Round:', roundId);
+      console.error('   Winner:', toAddress);
+      console.error('   Stars:', starsAmount);
+      console.error('   ACTION REQUIRED: Payout queued for auto-retry');
+      return { 
+        success: false, 
+        error: 'Price fetch failed - payout blocked for safety. Will retry automatically.' 
+      };
+    }
     
-    console.log(`🎰 Sending lottery winnings (TONAPI LIVE PRICE):`);
+    const comment = `🎰 Duck Lottery #${roundId} - Won ${starsAmount}⭐ ($${conversion.usdValue.toFixed(2)}) = ${conversion.tonAmountAfterFee.toFixed(4)} TON @ $${conversion.tonPrice.toFixed(4)}/TON`;
+    
+    console.log(`🎰 Sending lottery winnings (FRESH TONAPI PRICE):`);
     console.log(`   To: ${toAddress}`);
     console.log(`   Stars: ${starsAmount} ⭐`);
     console.log(`   USD Value: $${conversion.usdValue.toFixed(2)}`);
-    console.log(`   TON Price: $${conversion.tonPrice.toFixed(2)} (${conversion.source})`);
+    console.log(`   TON Price: $${conversion.tonPrice.toFixed(4)} (${conversion.source} - FRESH)`);
     console.log(`   TON Gross: ${conversion.tonAmount.toFixed(9)}`);
     console.log(`   Network Fee: ${conversion.networkFee} TON (paid by winner)`);
     console.log(`   TON Net (sent): ${conversion.tonAmountAfterFee.toFixed(9)}`);
