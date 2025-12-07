@@ -294,6 +294,94 @@ export function LandingPage() {
         <span className="text-xl">Play on Telegram</span>
       </motion.button>
 
+      {/* 💰 PAYOUT SPLIT SECTION - 50/30/20 */}
+      <motion.div
+        initial={{ opacity: 0, scale: 0.9 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ delay: 0.45 }}
+        className="w-full max-w-md mb-8"
+      >
+        <div className="bg-gradient-to-br from-blue-900/30 via-purple-900/20 to-blue-900/30 border-2 border-blue-500/40 rounded-3xl p-5 relative overflow-hidden">
+          {/* TON crystal decoration */}
+          <div className="absolute -right-4 -top-4 text-5xl opacity-20 rotate-12">💎</div>
+          <div className="absolute -left-2 -bottom-2 text-3xl opacity-15 -rotate-12">⚡</div>
+          
+          {/* Header */}
+          <div className="flex items-center justify-center gap-2 mb-4">
+            <span className="text-2xl">💰</span>
+            <h2 className="text-xl font-bold text-blue-400">HOW PAYOUTS WORK</h2>
+            <span className="text-2xl">⚡</span>
+          </div>
+          
+          <p className="text-blue-200/80 text-xs text-center mb-4 italic">
+            Transparent, instant, and conservation-focused 🦆
+          </p>
+
+          {/* Payout Split Visualization */}
+          <div className="bg-black/30 rounded-2xl p-4 mb-4">
+            <p className="text-blue-300/70 text-xs text-center mb-3">EVERY PRIZE POOL IS SPLIT</p>
+            
+            {/* 50% Winner */}
+            <div className="flex items-center gap-3 mb-3">
+              <div className="w-16 text-right">
+                <span className="text-3xl font-bold text-yellow-400">50%</span>
+              </div>
+              <div className="flex-1 h-8 bg-yellow-500/30 rounded-lg relative overflow-hidden">
+                <div className="absolute inset-0 bg-gradient-to-r from-yellow-500/60 to-yellow-400/40 flex items-center px-3">
+                  <span className="text-yellow-200 font-semibold text-sm">🏆 Player Wins</span>
+                </div>
+              </div>
+            </div>
+            
+            {/* 30% Conservation */}
+            <div className="flex items-center gap-3 mb-3">
+              <div className="w-16 text-right">
+                <span className="text-3xl font-bold text-green-400">30%</span>
+              </div>
+              <div className="flex-1 h-8 bg-green-500/30 rounded-lg relative overflow-hidden">
+                <div className="absolute inset-0 bg-gradient-to-r from-green-500/60 to-green-400/40 flex items-center px-3">
+                  <span className="text-green-200 font-semibold text-sm">🦆 Duck Conservation</span>
+                </div>
+              </div>
+            </div>
+            
+            {/* 20% DuckDuckJeep */}
+            <div className="flex items-center gap-3">
+              <div className="w-16 text-right">
+                <span className="text-3xl font-bold text-blue-400">20%</span>
+              </div>
+              <div className="flex-1 h-8 bg-blue-500/30 rounded-lg relative overflow-hidden">
+                <div className="absolute inset-0 bg-gradient-to-r from-blue-500/60 to-blue-400/40 flex items-center px-3">
+                  <span className="text-blue-200 font-semibold text-sm">🎮 Duck Duck Jeep</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Instant Payout Badge */}
+          <div className="bg-gradient-to-r from-purple-900/50 to-blue-900/50 border border-purple-500/30 rounded-xl p-3 text-center">
+            <div className="flex items-center justify-center gap-2 mb-1">
+              <span className="text-xl">⚡</span>
+              <p className="text-purple-300 font-bold text-sm">INSTANT PAYOUTS</p>
+              <span className="text-xl">⚡</span>
+            </div>
+            <p className="text-purple-200/80 text-xs">
+              Winners receive TON cryptocurrency <strong className="text-green-400">instantly</strong> to their wallet
+            </p>
+            <div className="flex items-center justify-center gap-2 mt-2">
+              <span className="text-lg">💎</span>
+              <p className="text-blue-300/70 text-xs">
+                Powered by the <strong className="text-blue-400">TON Network</strong> — fast, secure, & transparent
+              </p>
+            </div>
+          </div>
+
+          <p className="text-center text-blue-200/60 text-xs mt-3">
+            🔐 All payouts are blockchain-verified and publicly auditable
+          </p>
+        </div>
+      </motion.div>
+
       {/* Features Grid */}
       <motion.div
         initial={{ opacity: 0, y: 20 }}
