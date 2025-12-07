@@ -9,6 +9,14 @@
 // Telegram Stars to USD rate (Telegram's official rate: 1 Star = $0.02)
 export const STAR_USD_VALUE = parseFloat(process.env.STAR_USD_VALUE || '0.02');
 
+// Telegram's cut from Stars purchases (they take ~30%, we receive ~70%)
+// This is applied when calculating what we actually receive from player purchases
+// Fragment.com withdrawal rate: ~$0.013-0.014 per Star = ~65-70% of face value
+export const TELEGRAM_REVENUE_SHARE = parseFloat(process.env.TELEGRAM_REVENUE_SHARE || '0.70');
+
+// NET value per Star after Telegram's cut (what we actually receive)
+export const STAR_NET_USD_VALUE = STAR_USD_VALUE * TELEGRAM_REVENUE_SHARE;
+
 // TON network transaction fee (deducted from winner's payout)
 export const TON_NETWORK_FEE = parseFloat(process.env.TON_NETWORK_FEE || '0.01');
 
@@ -163,6 +171,8 @@ export const PAYOUT_MAX_RETRY_DELAY_MS = parseInt(process.env.PAYOUT_MAX_RETRY_D
 export const GAME_CONFIG = {
   // Financial
   STAR_USD_VALUE,
+  TELEGRAM_REVENUE_SHARE,
+  STAR_NET_USD_VALUE,
   TON_NETWORK_FEE,
   CONSERVATION_FUND_PERCENT,
   

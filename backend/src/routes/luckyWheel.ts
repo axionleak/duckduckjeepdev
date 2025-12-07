@@ -1,7 +1,8 @@
 // Duck Duck Jeep - Duck Lottery Routes
 // Minimum 50 players, no maximum - Ready + Countdown system
 // 50/30/20 split: Winner / Conservation / Business
-// Note: Telegram takes 30% of Stars, so we only receive 70%
+// CRITICAL: Pool tracks NET value (70% of Stars) - what we actually receive after Telegram's cut
+// This ensures we NEVER pay out more than we received
 
 import { Router, Request, Response } from 'express';
 import { query } from '../db/index.js';
@@ -17,6 +18,8 @@ import {
   CONSERVATION_PERCENTAGE,
   BUSINESS_PERCENTAGE,
   STAR_USD_VALUE,
+  TELEGRAM_REVENUE_SHARE,
+  STAR_NET_USD_VALUE,
 } from '../config/gameConfig.js';
 
 const router = Router();
@@ -369,7 +372,15 @@ router.post('/enter', async (req: Request, res: Response) => {
     `, [round.id, telegramId, entries, Date.now()]);
 
     // Update round totals
-    const poolIncrease = totalCost * 100; // Convert stars to QUACK equivalent (1 star = 100 QUACK in pool)
+    // 🔒 CRITICAL: Track NET value (70% of Stars) - what we actually receive after Telegram's 30% cut
+    // This ensures we NEVER pay out more than we received from Telegram
+    // Example: Player pays 10 Stars → Telegram takes 30% → We receive 7 Stars worth
+    // Pool tracks: 7 Stars * 100 = 700 QUACK (not 1000)
+    const netStars = totalCost * TELEGRAM_REVENUE_SHARE; // What we actually receive
+    const poolIncrease = Math.floor(netStars * 100); // Convert NET stars to QUACK equivalent
+    
+    console.log(`💰 Lottery pool: ${totalCost} Stars paid → ${netStars.toFixed(2)} Stars NET (${TELEGRAM_REVENUE_SHARE * 100}% after Telegram cut) → ${poolIncrease} QUACK added`);
+    
     await query(`
       UPDATE lottery_rounds 
       SET total_entries = total_entries + $1, pool_amount = pool_amount + $2
@@ -385,7 +396,7 @@ router.post('/enter', async (req: Request, res: Response) => {
     const totalEntries = parseInt(updatedRound.rows[0].total_entries);
     const poolAmount = parseInt(updatedRound.rows[0].pool_amount);
 
-    console.log(`🎰 Lottery entry: ${telegramId} bought ${entries} entries. Round ${round.id}: ${totalEntries}/${MIN_PLAYERS} entries`);
+    console.log(`🎰 Lottery entry: ${telegramId} bought ${entries} entries. Round ${round.id}: ${totalEntries}/${MIN_PLAYERS} entries, Pool: ${poolAmount} QUACK`);
 
     // No auto-draw here - spin only happens after ready + countdown
     res.json({
