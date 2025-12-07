@@ -1,5 +1,5 @@
 "use strict";
-// Duck Duck Jeep - Ducky Lottery Routes
+// Duck Duck Jeep - Duck Lottery Routes
 // Minimum 50 players, no maximum - Ready + Countdown system
 // 50/30/20 split: Winner / Conservation / Business
 // Note: Telegram takes 30% of Stars, so we only receive 70%
@@ -193,6 +193,40 @@ router.get('/status/:telegramId', async (req, res) => {
     }
 });
 // ============================================
+// GET /api/lucky-wheel/price
+// Get current TON price and conversion rates (for frontend display)
+// ============================================
+router.get('/price', async (req, res) => {
+    try {
+        const priceData = await (0, tonWallet_js_1.getTonPrice)();
+        // Calculate example conversions
+        const example100Stars = await (0, tonWallet_js_1.convertStarsToTon)(100);
+        const example1000Stars = await (0, tonWallet_js_1.convertStarsToTon)(1000);
+        res.json({
+            tonPrice: priceData.tonUsdPrice,
+            source: priceData.source,
+            starUsdValue: tonWallet_js_1.STAR_USD_VALUE,
+            examples: {
+                stars100: {
+                    stars: 100,
+                    usd: example100Stars.usdValue,
+                    ton: example100Stars.tonAmount,
+                },
+                stars1000: {
+                    stars: 1000,
+                    usd: example1000Stars.usdValue,
+                    ton: example1000Stars.tonAmount,
+                },
+            },
+            message: `1⭐ = $${tonWallet_js_1.STAR_USD_VALUE} | 1 TON = $${priceData.tonUsdPrice.toFixed(2)}`,
+        });
+    }
+    catch (error) {
+        console.error('Get price error:', error);
+        res.status(500).json({ error: 'Failed to get price data' });
+    }
+});
+// ============================================
 // POST /api/lucky-wheel/create-invoice
 // Create a Stars payment invoice for lottery entries
 // ============================================
@@ -223,8 +257,8 @@ router.post('/create-invoice', async (req, res) => {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                title: `🦆 Ducky Lottery - ${entries} ${entries === 1 ? 'Entry' : 'Entries'}`,
-                description: `Enter the Ducky Lottery! Winner takes 50%, 30% to conservation, 20% to operations.`,
+                title: `🦆 Duck Lottery - ${entries} ${entries === 1 ? 'Entry' : 'Entries'}`,
+                description: `Enter the Duck Lottery! Winner takes 50%, 30% to conservation, 20% to operations.`,
                 payload: invoicePayload,
                 currency: 'XTR', // Telegram Stars
                 prices: [

@@ -1,8 +1,9 @@
 "use strict";
 // TON Wallet Service for Instant Payouts
-// Handles sending TON to lottery winners
+// Handles sending TON to lottery winners with LIVE price conversion
+// Uses TONAPI (official TON ecosystem API) for pricing
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.isInstantPayoutEnabled = exports.tonWallet = void 0;
+exports.STAR_USD_VALUE = exports.convertStarsToTon = exports.getTonPrice = exports.isInstantPayoutEnabled = exports.tonWallet = void 0;
 const ton_1 = require("@ton/ton");
 const crypto_1 = require("@ton/crypto");
 // TON API endpoints
@@ -12,9 +13,83 @@ const TON_TESTNET = 'https://testnet.toncenter.com/api/v2/jsonRPC';
 const IS_MAINNET = process.env.TON_NETWORK === 'mainnet';
 const TON_ENDPOINT = IS_MAINNET ? TON_MAINNET : TON_TESTNET;
 const TON_API_KEY = process.env.TON_API_KEY || '';
-// Stars to TON conversion rate (approximate, you may want to fetch real rate)
-// 1 Star ≈ 0.02 USD, 1 TON ≈ 5 USD => 1 Star ≈ 0.004 TON
-const STARS_TO_TON_RATE = parseFloat(process.env.STARS_TO_TON_RATE || '0.004');
+// Telegram Stars fixed USD value (Telegram's official rate)
+// 1 Star = $0.02 USD (fixed by Telegram)
+const STAR_USD_VALUE = 0.02;
+exports.STAR_USD_VALUE = STAR_USD_VALUE;
+// Fallback TON/USD rate if API fails (update periodically)
+const FALLBACK_TON_USD_RATE = parseFloat(process.env.FALLBACK_TON_USD_RATE || '6.00');
+// Network transaction fee (deducted from winner's payout)
+// ~0.005-0.01 TON for simple transfer, we use 0.01 to be safe
+const NETWORK_FEE_TON = 0.01;
+let priceCache = null;
+const CACHE_DURATION_MS = 60 * 1000; // Cache for 60 seconds
+// Fetch live TON/USD price from TONAPI (official TON ecosystem API)
+async function fetchTonPrice() {
+    // Return cached price if still valid
+    if (priceCache && Date.now() - priceCache.fetchedAt < CACHE_DURATION_MS) {
+        return priceCache;
+    }
+    try {
+        // TONAPI - official TON ecosystem price API (free tier available)
+        // Endpoint: GET /v2/rates?tokens=ton&currencies=usd
+        const response = await fetch('https://tonapi.io/v2/rates?tokens=ton&currencies=usd', {
+            headers: { 'Accept': 'application/json' },
+            signal: AbortSignal.timeout(5000) // 5 second timeout
+        });
+        if (!response.ok) {
+            throw new Error(`TONAPI error: ${response.status}`);
+        }
+        const data = await response.json();
+        // TONAPI response format: { rates: { TON: { prices: { USD: 6.12 } } } }
+        const tonPrice = data?.rates?.TON?.prices?.USD;
+        if (!tonPrice || typeof tonPrice !== 'number' || tonPrice <= 0) {
+            throw new Error('Invalid price data from TONAPI');
+        }
+        priceCache = {
+            tonUsdPrice: tonPrice,
+            fetchedAt: Date.now(),
+            source: 'tonapi'
+        };
+        console.log(`📈 TON price updated: $${tonPrice.toFixed(2)} USD (TONAPI)`);
+        return priceCache;
+    }
+    catch (error) {
+        console.error('⚠️ Failed to fetch TON price from TONAPI:', error.message);
+        // Use cached price if available (even if stale)
+        if (priceCache) {
+            console.log(`   Using stale cache: $${priceCache.tonUsdPrice.toFixed(2)} USD`);
+            return priceCache;
+        }
+        // Fall back to environment variable / hardcoded rate
+        priceCache = {
+            tonUsdPrice: FALLBACK_TON_USD_RATE,
+            fetchedAt: Date.now(),
+            source: 'fallback'
+        };
+        console.log(`   Using fallback: $${FALLBACK_TON_USD_RATE.toFixed(2)} USD`);
+        return priceCache;
+    }
+}
+// Convert Stars to TON using live price
+// Winner pays the network fee (deducted from their winnings)
+async function starsToTonLive(stars) {
+    const price = await fetchTonPrice();
+    // Stars have fixed USD value ($0.02 each)
+    const usdValue = stars * STAR_USD_VALUE;
+    // Convert USD to TON at current price
+    const tonAmount = usdValue / price.tonUsdPrice;
+    // Deduct network fee from winner's payout (they pay the transfer cost)
+    const tonAmountAfterFee = Math.max(0, tonAmount - NETWORK_FEE_TON);
+    return {
+        tonAmount,
+        tonAmountAfterFee,
+        networkFee: NETWORK_FEE_TON,
+        usdValue,
+        tonPrice: price.tonUsdPrice,
+        source: price.source
+    };
+}
 class TonWalletService {
     client = null;
     wallet = null;
@@ -82,9 +157,17 @@ class TonWalletService {
         }
         return this.wallet.address.toString();
     }
-    // Convert Stars to TON amount
+    // Convert Stars to TON amount using LIVE price
+    // @deprecated - use starsToTonWithPrice() for accurate conversion
     starsToTon(stars) {
-        return stars * STARS_TO_TON_RATE;
+        // Synchronous fallback - use async version for accurate pricing
+        const fallbackRate = STAR_USD_VALUE / FALLBACK_TON_USD_RATE;
+        return stars * fallbackRate;
+    }
+    // Convert Stars to TON with live price (async)
+    // Returns both gross amount and net amount after network fee
+    async starsToTonWithPrice(stars) {
+        return starsToTonLive(stars);
     }
     // Send TON to a recipient
     async sendTon(toAddress, amountTon, comment) {
@@ -146,15 +229,22 @@ class TonWalletService {
             };
         }
     }
-    // Send lottery winnings (converts Stars to TON)
+    // Send lottery winnings (converts Stars to TON with LIVE price)
+    // Winner pays the network fee (~0.01 TON) - deducted from their winnings
     async sendLotteryWinnings(toAddress, starsAmount, roundId) {
-        const tonAmount = this.starsToTon(starsAmount);
-        const comment = `🎰 Lottery Round #${roundId} - You won ${starsAmount} Stars (${tonAmount.toFixed(4)} TON)!`;
-        console.log(`🎰 Sending lottery winnings:`);
+        // Get live price conversion (with fee already deducted)
+        const conversion = await this.starsToTonWithPrice(starsAmount);
+        const comment = `🎰 Duck Lottery #${roundId} - Won ${starsAmount}⭐ ($${conversion.usdValue.toFixed(2)}) = ${conversion.tonAmountAfterFee.toFixed(4)} TON (after ${conversion.networkFee} TON network fee)`;
+        console.log(`🎰 Sending lottery winnings (TONAPI LIVE PRICE):`);
         console.log(`   To: ${toAddress}`);
         console.log(`   Stars: ${starsAmount} ⭐`);
-        console.log(`   TON: ${tonAmount.toFixed(9)}`);
-        return this.sendTon(toAddress, tonAmount, comment);
+        console.log(`   USD Value: $${conversion.usdValue.toFixed(2)}`);
+        console.log(`   TON Price: $${conversion.tonPrice.toFixed(2)} (${conversion.source})`);
+        console.log(`   TON Gross: ${conversion.tonAmount.toFixed(9)}`);
+        console.log(`   Network Fee: ${conversion.networkFee} TON (paid by winner)`);
+        console.log(`   TON Net (sent): ${conversion.tonAmountAfterFee.toFixed(9)}`);
+        // Send the net amount (after fee deduction) - we don't pay the fee, winner does
+        return this.sendTon(toAddress, conversion.tonAmountAfterFee, comment);
     }
     // Check if payouts are enabled
     isEnabled() {
@@ -168,5 +258,8 @@ const isInstantPayoutEnabled = () => {
     return exports.tonWallet.isEnabled();
 };
 exports.isInstantPayoutEnabled = isInstantPayoutEnabled;
+// Export price fetching for API use
+exports.getTonPrice = fetchTonPrice;
+exports.convertStarsToTon = starsToTonLive;
 exports.default = exports.tonWallet;
 //# sourceMappingURL=tonWallet.js.map
