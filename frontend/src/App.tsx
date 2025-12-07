@@ -25,7 +25,6 @@ const AirdropScreen = lazy(() => import('./components/AirdropScreen'));
 const LeaderboardScreen = lazy(() => import('./components/LeaderboardScreen'));
 const SquadScreen = lazy(() => import('./components/SquadScreen'));
 const ShopScreen = lazy(() => import('./components/ShopScreen'));
-const LuckyWheelScreen = lazy(() => import('./components/LuckyWheelScreen'));
 const AchievementsScreen = lazy(() => import('./components/AchievementsScreen'));
 const MysteryBoxScreen = lazy(() => import('./components/MysteryBoxScreen'));
 const TonRacingScreen = lazy(() => import('./components/TonRacingScreen'));
@@ -162,7 +161,6 @@ function App() {
               {activeTab === 'airdrop' && <AirdropScreen />}
               {activeTab === 'wallet' && <WalletScreen />}
               {activeTab === 'shop' && <ShopScreen />}
-              {activeTab === 'wheel' && <LuckyWheelScreen />}
               {activeTab === 'achievements' && <AchievementsScreen />}
               {activeTab === 'boxes' && <MysteryBoxScreen />}
               {activeTab === 'racing' && <TonRacingScreen telegramId={String(player.telegramId)} username={player.username} onNavigate={setActiveTab} />}

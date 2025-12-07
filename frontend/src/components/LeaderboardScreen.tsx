@@ -240,7 +240,7 @@ export function LeaderboardScreen() {
                   </div>
                 ))}
               </div>
-              <p className="text-gray-400 text-xs mt-3 text-center">Compete for recognition! Win the Lottery for instant TON payouts.</p>
+              <p className="text-gray-400 text-xs mt-3 text-center">Compete for recognition! Race in TON Racing for instant crypto payouts.</p>
             </div>
           </motion.div>
         )}

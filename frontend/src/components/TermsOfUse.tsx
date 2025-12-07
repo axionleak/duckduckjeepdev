@@ -96,9 +96,9 @@ export function TermsOfUse({ onBack }: TermsOfUseProps) {
 
         {/* Section 6 */}
         <section>
-          <h2 className="text-lg font-bold text-yellow-400 mb-2">6. Ducky Lottery</h2>
+          <h2 className="text-lg font-bold text-yellow-400 mb-2">6. TON Racing & Betting</h2>
           <p className="text-blue-100 text-sm leading-relaxed">
-            The Ducky Lottery feature allows users to purchase entries using Telegram Stars. Winners are selected randomly when minimum player thresholds are met. Results are final and cannot be altered or reversed. ZiaTechs LLC is not liable for any technical issues that may affect lottery outcomes.
+            TON Racing allows users to bet TON cryptocurrency and compete in tap-to-race games. Winners receive TON payouts from the prize pool. All bets are final and cannot be reversed. 50% goes to the winner, 30% to duck conservation, and 20% to operations. ZiaTechs LLC is not liable for any technical issues that may affect race outcomes. Users must be of legal age to participate in betting activities in their jurisdiction.
           </p>
         </section>
 

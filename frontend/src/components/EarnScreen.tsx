@@ -300,12 +300,12 @@ export function EarnScreen({ onNavigate }: { onNavigate?: (tab: string) => void 
           <div className="grid grid-cols-2 gap-3">
             <motion.button
               whileTap={{ scale: 0.95 }}
-              onClick={() => onNavigate('wheel')}
-              className="bg-gradient-to-br from-purple-600 to-pink-600 rounded-xl p-4 text-left"
+              onClick={() => onNavigate('racing')}
+              className="bg-gradient-to-br from-blue-600 to-cyan-600 rounded-xl p-4 text-left"
             >
-              <span className="text-3xl">🎰</span>
-              <h4 className="font-bold text-white mt-2">🦆 Ducky Lottery</h4>
-              <p className="text-xs text-white/70">Win big with 10⭐!</p>
+              <span className="text-3xl">🏁</span>
+              <h4 className="font-bold text-white mt-2">TON Racing</h4>
+              <p className="text-xs text-white/70">Bet TON & Race!</p>
             </motion.button>
             
             <motion.button
